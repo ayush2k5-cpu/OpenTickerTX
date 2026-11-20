@@ -17,3 +17,4 @@ graphify-out/
 research.md
 tasks/
 dispatch.json
+.npm-cache/
