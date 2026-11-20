@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+web/dist/
+data/
+*.duckdb
+*.duckdb.wal
+.env
+graphify-out/
+# local planning files
+research.md
+tasks/
+dispatch.json
