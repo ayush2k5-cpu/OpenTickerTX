@@ -36,9 +36,11 @@ class Bar:
 class CorporateAction:
     symbol: str
     ex_date: date
-    kind: str  # split, bonus or dividend
+    kind: str  # split, bonus, dividend or other
     ratio: float | None = None
     amount: float | None = None
+    purpose: str = ""
+    adjustment_factor: float | None = None
 
 
 @dataclass(frozen=True)

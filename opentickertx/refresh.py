@@ -13,7 +13,9 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
-from opentickertx.source import Bar, MarketSource
+from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
+from opentickertx.source import Bar, CorporateAction, MarketSource
+from opentickertx.store import read_bars, replace_corporate_actions
 
 SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
@@ -131,6 +133,7 @@ class Refresher:
         rows = 0
         try:
             rows, errors = self._refresh(cur)
+            self._write_metrics(cur)
             status = "failed" if errors else "success"
             error = (
                 f"{len(errors)} of {self._progress['total']} steps failed; first: {errors[0]}"
@@ -149,9 +152,11 @@ class Refresher:
         today = self._today()
         floor = max(SOURCE_FLOOR, today - timedelta(days=365 * self._years))
         self._sync_instruments(cur)
-        last = dict(
-            cur.execute("SELECT symbol, max(date) FROM daily_bars GROUP BY symbol").fetchall()
-        )
+        spans = cur.execute(
+            "SELECT symbol, min(date), max(date) FROM daily_bars GROUP BY symbol"
+        ).fetchall()
+        action_starts = {symbol: min(floor, first) for symbol, first, _ in spans}
+        last = {symbol: latest for symbol, _, latest in spans}
         equities = [
             r[0]
             for r in cur.execute(
@@ -160,30 +165,37 @@ class Refresher:
         ]
         state = {"rows": 0, "errors": []}
 
-        def write(bars: list[Bar]) -> None:
+        def write(
+            bars: list[Bar],
+            snapshot: tuple[str, date, list[CorporateAction]] | None = None,
+        ) -> None:
             fresh = [b for b in bars if b.date > last.get(b.symbol, date.min)]
-            if not fresh:
+            if not fresh and snapshot is None:
                 return
             cur.execute("BEGIN")
             try:
-                cur.executemany(
-                    "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        (
-                            b.symbol,
-                            b.date,
-                            b.open,
-                            b.high,
-                            b.low,
-                            b.close,
-                            b.prev_close,
-                            b.volume,
-                            b.turnover,
-                            b.trades,
-                        )
-                        for b in fresh
-                    ],
-                )
+                if snapshot is not None:
+                    symbol, action_start, actions = snapshot
+                    replace_corporate_actions(cur, symbol, action_start, today, actions)
+                if fresh:
+                    cur.executemany(
+                        "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [
+                            (
+                                b.symbol,
+                                b.date,
+                                b.open,
+                                b.high,
+                                b.low,
+                                b.close,
+                                b.prev_close,
+                                b.volume,
+                                b.turnover,
+                                b.trades,
+                            )
+                            for b in fresh
+                        ],
+                    )
                 cur.execute("COMMIT")
             except Exception:
                 cur.execute("ROLLBACK")
@@ -192,41 +204,46 @@ class Refresher:
                 last[b.symbol] = max(b.date, last.get(b.symbol, date.min))
             state["rows"] += len(fresh)
 
-        def history(symbol: str, start: date, end: date, deactivate_if_empty: bool) -> Item:
-            def apply(bars):
-                if bars:
-                    write(bars)
-                elif deactivate_if_empty:
+        def equity(symbol: str, latest: Bar | None = None) -> Item:
+            previous = last.get(symbol)
+            action_start = action_starts.get(symbol, floor)
+
+            def fetch():
+                if previous is None:
+                    bars = self._source.fetch_bars(symbol, floor, today)
+                    if not bars:
+                        return [], None
+                elif latest is None or latest.date <= previous:
+                    bars = []
+                elif weekdays_between(previous, latest.date) > 0:
+                    start = previous + timedelta(days=1)
+                    bars = self._source.fetch_bars(symbol, start, latest.date)
+                    if not bars:
+                        raise RuntimeError(f"no history returned for gap {start} to {latest.date}")
+                else:
+                    bars = [latest]
+                return bars, self._source.fetch_corporate_actions(symbol, action_start, today)
+
+            def apply(result):
+                bars, actions = result
+                if actions is None:
                     cur.execute("UPDATE instruments SET active = FALSE WHERE symbol = ?", [symbol])
                 else:
-                    # A gap fill always ends on a day the bulk quote just returned, so an empty
-                    # answer means the source failed; report it instead of exiting as a success.
-                    raise RuntimeError(f"no history returned for gap {start} to {end}")
+                    write(bars, (symbol, action_start, actions))
 
-            return symbol, lambda: self._source.fetch_bars(symbol, start, end), apply
+            return symbol, fetch, apply
 
         def index_history(name: str, start: date) -> Item:
             return name, lambda: self._source.fetch_index_bars(name, start, today), write
 
         def bulk(chunk: list[str]) -> Item:
             def apply(bars):
-                direct, follow_ups = [], []
-                for b in bars:
-                    prev = last.get(b.symbol)
-                    if prev is None or b.date <= prev:
-                        continue
-                    if weekdays_between(prev, b.date) > 0:
-                        follow_ups.append(
-                            history(b.symbol, prev + timedelta(days=1), b.date, False)
-                        )
-                    else:
-                        direct.append(b)
-                write(direct)
-                return follow_ups
+                quotes = {bar.symbol: bar for bar in bars}
+                return [equity(symbol, quotes.get(symbol)) for symbol in chunk]
 
             return f"{chunk[0]}..", lambda: self._source.fetch_latest_bars(chunk), apply
 
-        items: list[Item] = [history(s, floor, today, True) for s in equities if s not in last]
+        items: list[Item] = [equity(s) for s in equities if s not in last]
         have = [s for s in equities if s in last]
         items += [bulk(have[i : i + BULK_SIZE]) for i in range(0, len(have), BULK_SIZE)]
         for name in INDEX_NAMES:
@@ -248,6 +265,32 @@ class Refresher:
                         self._progress["errors"] += 1
                     self._progress["done"] += 1
         return state["rows"], state["errors"]
+
+    def _write_metrics(self, cur) -> None:
+        """Rebuild metrics_latest from adjusted bars: one row per equity that has bars."""
+        symbols = [
+            r[0]
+            for r in cur.execute(
+                "SELECT DISTINCT symbol FROM daily_bars b JOIN instruments i USING (symbol)"
+                " WHERE NOT i.is_index ORDER BY symbol"
+            ).fetchall()
+        ]
+        marks = ", ".join("?" * (len(METRIC_COLUMNS) + 1))
+        cur.execute("BEGIN")
+        try:
+            cur.execute("DELETE FROM metrics_latest")
+            for symbol in symbols:
+                m = compute_metrics(read_bars(cur, symbol, None, None))
+                if m:
+                    cur.execute(
+                        f"INSERT INTO metrics_latest (symbol, {', '.join(METRIC_COLUMNS)})"
+                        f" VALUES ({marks})",
+                        [symbol, *(m[c] for c in METRIC_COLUMNS)],
+                    )
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
 
     def _sync_instruments(self, cur) -> None:
         listed = cur.execute("SELECT count(*) FROM instruments WHERE NOT is_index").fetchone()[0]

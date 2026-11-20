@@ -1,6 +1,11 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
+
+from opentickertx.fake_source import FakeMarketSource
+from opentickertx.refresh import Refresher
+from opentickertx.store import read_bars
 
 
 def test_search_ranks_symbol_prefixes_before_name_substrings(client, seed, con):
@@ -75,5 +80,81 @@ def test_stock_bars_distinguishes_unknown_symbol_from_empty_history(client, seed
         "symbol": "ABC",
         "name": "ABC",
         "bars": [],
+        "corporate_actions": [],
     }
     assert client.get("/api/stocks/ABC/bars?range=2W").status_code == 422
+
+
+def test_stock_detail_returns_stats_returns_signals_and_actions(client, seed, con):
+    seed.instruments("ABC")
+    seed.metrics_latest(
+        "ABC",
+        as_of=date(2026, 3, 31),
+        last_close=105.0,
+        day_change_pct=1.5,
+        return_1m=4.0,
+        price_vs_sma_200_pct=12.0,
+        rsi_14=72.0,
+    )
+    cols = "corporate_actions (symbol, ex_date, kind, ratio, amount, adjustment_factor)"
+    con.execute(f"INSERT INTO {cols} VALUES ('ABC', '2026-01-10', 'split', 2.0, NULL, 0.5)")
+    con.execute(f"INSERT INTO {cols} VALUES ('ABC', '2026-02-10', 'dividend', NULL, 5.0, NULL)")
+
+    data = client.get("/api/stocks/abc").json()
+
+    assert (data["symbol"], data["as_of"]) == ("ABC", "2026-03-31")
+    assert data["stats"]["last_close"] == 105.0 and data["stats"]["sma_50"] is None
+    assert data["returns"] == {"1W": None, "1M": 4.0, "3M": None, "6M": None, "1Y": None}
+    assert "Trading above its 200-day average (12.0% above)." in data["signals"]
+    assert "RSI (14) is 72, in overbought territory." in data["signals"]
+    assert data["corporate_actions"] == [
+        {"ex_date": "2026-02-10", "kind": "dividend", "ratio": None, "amount": 5.0},
+        {"ex_date": "2026-01-10", "kind": "split", "ratio": 2.0, "amount": None},
+    ]
+
+
+def test_stock_detail_without_metrics_is_empty_and_unknown_is_404(client, seed):
+    seed.instruments("ABC")
+
+    data = client.get("/api/stocks/ABC").json()
+
+    assert data["as_of"] is None and data["signals"] == [] and data["corporate_actions"] == []
+    assert all(v is None for v in data["stats"].values())
+    assert client.get("/api/stocks/MISSING").status_code == 404
+
+
+def test_refreshed_split_keeps_bars_continuous_and_lists_actions(client, con, monkeypatch):
+    source = FakeMarketSource(Path(__file__).parent / "fixtures")
+    today = date(2026, 11, 19)
+    refresh = Refresher(con, source, today=lambda: today)
+    assert refresh.run()
+
+    today = date(2026, 11, 20)
+    with monkeypatch.context() as patch:
+
+        def fail_actions(*args):
+            raise ConnectionError("corporate actions unavailable")
+
+        patch.setattr(source, "fetch_corporate_actions", fail_actions)
+        assert not refresh.run()
+        bars = client.get("/api/stocks/AAA/bars").json()["bars"]
+        assert bars[-1]["date"] == "2026-11-19"
+
+    assert refresh.run()
+    assert refresh.run()
+    response = client.get("/api/stocks/AAA/bars", params={"range": "1W"})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [b["close"] for b in data["bars"]] == [51.5, 52.5, 52.5]
+    assert [b["volume"] for b in data["bars"]] == [240000, 300000, 300000]
+    assert data["bars"][-1]["prev_close"] == 52.5
+    assert data["corporate_actions"] == [
+        {"ex_date": "2026-11-20", "kind": "split", "purpose": "Split 1:2"},
+        {"ex_date": "2026-11-19", "kind": "dividend", "purpose": "Dividend"},
+        {"ex_date": "2026-11-19", "kind": "other", "purpose": "Demerger"},
+        {"ex_date": "2026-11-18", "kind": "bonus", "purpose": "Bonus 1:1"},
+    ]
+    raw = read_bars(con, "AAA", None, None, adjusted=False)
+    assert [b["close"] for b in raw] == [103.0, 105.0, 52.5]
+    assert [b["volume"] for b in raw] == [120000, 150000, 300000]

@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import math
 import string
 import time
 from collections.abc import Callable
 from datetime import date
 
-from opentickertx.source import Bar, Instrument
+from opentickertx.source import Bar, CorporateAction, Instrument
 
 EOD_URL = "https://mcp.nseindia.in/bhavcopy/cm/mcp"
 LIVE_URL = "https://mcp.nseindia.in/cmmkt/mcp"
@@ -120,6 +121,9 @@ class NseMcpSource:
                 turnover=r.get("totalTradedValue"),
             )
             for r in rows
+            # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
+            # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
+            if r.get("series") != "T0"
         ]
 
     def fetch_index_bars(self, index: str, start: date, end: date) -> list[Bar]:
@@ -159,3 +163,33 @@ class NseMcpSource:
                 for q in data.get("quotes", [])
             ]
         return bars
+
+    def fetch_corporate_actions(self, symbol: str, start: date, end: date) -> list[CorporateAction]:
+        data = self._call(
+            EOD_URL,
+            "get_corporate_actions",
+            {"symbol": symbol, "fromDate": start.isoformat(), "toDate": end.isoformat()},
+        )
+        actions = []
+        for row in data["actions"]:
+            ex_date = date.fromisoformat(row["exDate"])
+            if not start <= ex_date <= end:
+                continue
+            kind = row["actionType"].lower()
+            if kind not in {"split", "bonus", "dividend"}:
+                kind = "other"
+            factor = row.get("adjustmentFactor")
+            if kind in {"split", "bonus"} and (
+                factor is None or not math.isfinite(factor) or factor <= 0
+            ):
+                raise NseError(f"{symbol}: invalid {kind} adjustment factor for {ex_date}")
+            actions.append(
+                CorporateAction(
+                    symbol,
+                    ex_date,
+                    kind,
+                    purpose=row.get("purpose") or "",
+                    adjustment_factor=factor,
+                )
+            )
+        return actions
