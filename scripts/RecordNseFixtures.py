@@ -85,17 +85,14 @@ async def record(url, calls):
                         parsed.append(json.loads(t))
                     except ValueError:
                         parsed.append(t)
-                is_error = bool(getattr(res, "is_error", getattr(res, "isError", False)))
                 body = {
                     "tool": tool,
                     "args": args,
-                    "is_error": is_error,
+                    "is_error": bool(getattr(res, "is_error", getattr(res, "isError", False))),
                     "content": parsed[0] if len(parsed) == 1 else parsed,
                 }
-                out_path = OUT / f"{name}.json"
-                out_path.write_text(
-                    json.dumps(body, indent=1, ensure_ascii=False),
-                    encoding="utf-8",
+                (OUT / f"{name}.json").write_text(
+                    json.dumps(body, indent=1, ensure_ascii=False), encoding="utf-8"
                 )
                 print(f"{name}: {ms} ms, {sum(len(t) for t in texts)} chars")
 

@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -148,3 +149,37 @@ def open_store(db_path: Path) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(db_path))
     migrate(con)
     return con
+
+
+BAR_COLUMNS = ["date", "open", "high", "low", "close", "prev_close", "volume", "turnover", "trades"]
+PRICE_COLUMNS = ("open", "high", "low", "close", "prev_close")
+
+
+def read_bars(
+    con: duckdb.DuckDBPyConnection,
+    symbol: str,
+    start: date | None,
+    end: date | None,
+    adjusted: bool = True,
+) -> list[dict]:
+    """Daily bars, oldest first. Adjusted bars take every factor whose ex-date is after the bar."""
+    cols = ", ".join("b." + c for c in BAR_COLUMNS)
+    rows = con.execute(
+        "SELECT " + cols + ", coalesce((SELECT exp(sum(ln(f.factor))) FROM adjustment_factors f"
+        " WHERE f.symbol = b.symbol AND f.date > b.date), 1.0) AS factor"
+        " FROM daily_bars b WHERE b.symbol = ?"
+        " AND (?::DATE IS NULL OR b.date >= ?) AND (?::DATE IS NULL OR b.date <= ?)"
+        " ORDER BY b.date",
+        [symbol, start, start, end, end],
+    ).fetchall()
+    bars = []
+    for *values, factor in rows:
+        bar = dict(zip(BAR_COLUMNS, values, strict=True))
+        if adjusted and factor != 1.0:
+            for c in PRICE_COLUMNS:
+                if bar[c] is not None:
+                    bar[c] *= factor
+            if bar["volume"] is not None:
+                bar["volume"] = round(bar["volume"] / factor)
+        bars.append(bar)
+    return bars
