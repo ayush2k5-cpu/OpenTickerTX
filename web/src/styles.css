@@ -156,7 +156,8 @@ body {
   color: var(--muted);
 }
 
-.stock-page {
+.stock-page,
+.watchlist-page {
   max-width: 72rem;
   margin: 0 auto;
 }
@@ -214,7 +215,8 @@ body {
   gap: 0.3rem;
 }
 
-.stock-chart-controls button {
+.stock-chart-controls button,
+.watchlist-button {
   padding: 0.3rem 0.65rem;
   background: transparent;
   border: 1px solid var(--border);
@@ -244,6 +246,49 @@ body {
   margin: 0;
   padding: 1rem;
   color: var(--muted);
+}
+
+.stock-watchlist {
+  margin-top: 0.5rem;
+}
+
+.watchlist-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.watchlist-panel {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.watchlist-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.watchlist-table th,
+.watchlist-table td {
+  padding: 0.65rem 0.85rem;
+  white-space: nowrap;
+}
+
+.watchlist-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.watchlist-table a {
+  color: var(--accent);
+}
+
+.watchlist-actions {
+  display: flex;
+  gap: 0.3rem;
 }
 
 @media (max-width: 58rem) {
