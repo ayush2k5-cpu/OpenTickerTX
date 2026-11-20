@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
+import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
 import StockChart, { type Bar } from "./StockChart";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
@@ -95,6 +96,44 @@ function Signals({ detail }: { detail: Detail }) {
   );
 }
 
+function WatchlistToggle({ symbol }: { symbol: string }) {
+  const [watched, setWatched] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadWatchlist(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) setWatched(rows.some((row) => row.symbol === symbol));
+      })
+      .catch(() => { if (!controller.signal.aborted) setError("Watchlist is unavailable."); });
+    return () => controller.abort();
+  }, [symbol]);
+
+  async function toggle() {
+    setSaving(true);
+    setError(null);
+    try {
+      await (watched ? removeFromWatchlist(symbol) : addToWatchlist(symbol));
+      setWatched(!watched);
+    } catch {
+      setError("Could not update the watchlist.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="stock-watchlist">
+      <button className="watchlist-button" type="button" disabled={watched == null || saving} onClick={toggle}>
+        {watched == null ? "Watchlist" : watched ? "Remove from watchlist" : "Add to watchlist"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function StockDetails({ symbol }: { symbol: string }) {
   const [detail, setDetail] = useState<Detail | null>(null);
 
@@ -159,6 +198,7 @@ function StockDetails({ symbol }: { symbol: string }) {
       <header className="stock-heading">
         <h1>{stock?.name || stock?.symbol || symbol}</h1>
         {stock?.name && stock.name !== stock.symbol && <span className="muted">{stock.symbol}</span>}
+        {stock && <WatchlistToggle symbol={stock.symbol} />}
         {stock && (
           <dl className="stock-prices">
             <div>
