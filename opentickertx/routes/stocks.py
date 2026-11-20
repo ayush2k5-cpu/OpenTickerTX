@@ -46,5 +46,20 @@ def stock_bars(con: Con, symbol: str, range: Range = "1Y") -> dict:
             [LOOKBACK[range], symbol],
         ).fetchone()
         bars = read_bars(cursor, symbol, start, end) if end else []
+        actions = cursor.execute(
+            """
+            SELECT ex_date, kind, purpose FROM corporate_actions
+            WHERE symbol = ? ORDER BY ex_date DESC, kind, purpose LIMIT 10
+            """,
+            [symbol],
+        ).fetchall()
 
-    return {"symbol": symbol, "name": name, "bars": bars}
+    return {
+        "symbol": symbol,
+        "name": name,
+        "bars": bars,
+        "corporate_actions": [
+            {"ex_date": ex_date, "kind": kind, "purpose": purpose}
+            for ex_date, kind, purpose in actions
+        ],
+    }

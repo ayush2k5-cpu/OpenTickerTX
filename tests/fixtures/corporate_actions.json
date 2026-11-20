@@ -1,0 +1,6 @@
+[
+  {"symbol": "AAA", "ex_date": "2026-11-18", "kind": "bonus", "purpose": "Bonus 1:1", "adjustment_factor": 0.5},
+  {"symbol": "AAA", "ex_date": "2026-11-19", "kind": "dividend", "purpose": "Dividend", "adjustment_factor": 0.9},
+  {"symbol": "AAA", "ex_date": "2026-11-19", "kind": "other", "purpose": "Demerger", "adjustment_factor": 0.8},
+  {"symbol": "AAA", "ex_date": "2026-11-20", "kind": "split", "purpose": "Split 1:2", "adjustment_factor": 0.5}
+]

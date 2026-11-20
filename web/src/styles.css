@@ -246,6 +246,40 @@ body {
   color: var(--muted);
 }
 
+.stock-actions {
+  margin-top: 1.5rem;
+}
+
+.stock-actions h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+.stock-actions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.stock-actions li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.stock-actions li + li {
+  border-top: 1px solid var(--border);
+}
+
+.stock-actions li p {
+  margin: 0.25rem 0 0;
+}
+
 @media (max-width: 58rem) {
   .topbar {
     flex-wrap: wrap;

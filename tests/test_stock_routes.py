@@ -1,6 +1,11 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
+
+from opentickertx.fake_source import FakeMarketSource
+from opentickertx.refresh import Refresher
+from opentickertx.store import read_bars
 
 
 def test_search_ranks_symbol_prefixes_before_name_substrings(client, seed, con):
@@ -75,5 +80,43 @@ def test_stock_bars_distinguishes_unknown_symbol_from_empty_history(client, seed
         "symbol": "ABC",
         "name": "ABC",
         "bars": [],
+        "corporate_actions": [],
     }
     assert client.get("/api/stocks/ABC/bars?range=2W").status_code == 422
+
+
+def test_refreshed_split_keeps_bars_continuous_and_lists_actions(client, con, monkeypatch):
+    source = FakeMarketSource(Path(__file__).parent / "fixtures")
+    today = date(2026, 11, 19)
+    refresh = Refresher(con, source, today=lambda: today)
+    assert refresh.run()
+
+    today = date(2026, 11, 20)
+    with monkeypatch.context() as patch:
+
+        def fail_actions(*args):
+            raise ConnectionError("corporate actions unavailable")
+
+        patch.setattr(source, "fetch_corporate_actions", fail_actions)
+        assert not refresh.run()
+        bars = client.get("/api/stocks/AAA/bars").json()["bars"]
+        assert bars[-1]["date"] == "2026-11-19"
+
+    assert refresh.run()
+    assert refresh.run()
+    response = client.get("/api/stocks/AAA/bars", params={"range": "1W"})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [b["close"] for b in data["bars"]] == [51.5, 52.5, 52.5]
+    assert [b["volume"] for b in data["bars"]] == [240000, 300000, 300000]
+    assert data["bars"][-1]["prev_close"] == 52.5
+    assert data["corporate_actions"] == [
+        {"ex_date": "2026-11-20", "kind": "split", "purpose": "Split 1:2"},
+        {"ex_date": "2026-11-19", "kind": "dividend", "purpose": "Dividend"},
+        {"ex_date": "2026-11-19", "kind": "other", "purpose": "Demerger"},
+        {"ex_date": "2026-11-18", "kind": "bonus", "purpose": "Bonus 1:1"},
+    ]
+    raw = read_bars(con, "AAA", None, None, adjusted=False)
+    assert [b["close"] for b in raw] == [103.0, 105.0, 52.5]
+    assert [b["volume"] for b in raw] == [120000, 150000, 300000]
