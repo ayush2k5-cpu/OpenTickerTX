@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router";
 import { formatAsOf } from "./format";
 import { PAGES } from "./pages/registry";
+import StockSearch from "./StockSearch";
 
 type Health = { app_version: string; schema_version: number; data_as_of: string | null };
 
@@ -20,7 +21,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <span className="brand">OpenTickerTX</span>
-        <input className="search" type="search" placeholder="Search stocks (coming soon)" disabled />
+        <StockSearch />
         <nav className="nav">
           {PAGES.filter((p) => p.navLabel).map((p) => (
             <NavLink key={p.path} to={p.path} end>
