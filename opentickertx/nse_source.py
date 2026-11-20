@@ -121,6 +121,9 @@ class NseMcpSource:
                 turnover=r.get("totalTradedValue"),
             )
             for r in rows
+            # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
+            # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
+            if r.get("series") != "T0"
         ]
 
     def fetch_index_bars(self, index: str, start: date, end: date) -> list[Bar]:
