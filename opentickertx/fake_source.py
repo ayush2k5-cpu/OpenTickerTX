@@ -36,6 +36,15 @@ class FakeMarketSource:
         rows = self._load("bars.json", {}).get(symbol, [])
         return self._bars(symbol, rows, start, end)
 
+    def fetch_latest_bars(self, symbols: list[str]) -> list[Bar]:
+        all_bars = self._load("bars.json", {})
+        latest = []
+        for s in symbols:
+            bars = self._bars(s, all_bars.get(s, []), date.min, date.max)
+            if bars:
+                latest.append(max(bars, key=lambda b: b.date))
+        return latest
+
     def fetch_index_bars(self, index: str, start: date, end: date) -> list[Bar]:
         rows = self._load("index_bars.json", {}).get(index, [])
         return self._bars(index, rows, start, end)

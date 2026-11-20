@@ -82,6 +82,20 @@ body {
   font-size: var(--fs-sm);
 }
 
+.notice {
+  padding: 0.5rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+
+.notice-info {
+  color: var(--muted);
+}
+
+.notice-error {
+  color: #ff6b6b;
+}
+
 .content {
   flex: 1;
   padding: 2rem 1.5rem;
