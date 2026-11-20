@@ -260,3 +260,12 @@ def test_trigger_is_refused_while_a_run_is_in_progress(con, spy, web_dist):
 
     assert body["started"] is False and body["state"] == "running"
     r._lock.release()
+
+
+def test_refresh_writes_one_metrics_row_per_equity_with_nulls_for_short_history(con, spy):
+    refresher(con, spy).run()
+
+    rows = con.execute(
+        "SELECT symbol, as_of, last_close, sma_20, rsi_14 FROM metrics_latest ORDER BY symbol"
+    ).fetchall()
+    assert rows == [(s, TODAY, 20.0, None, None) for s in ("AAA", "BBB", "CCC")]

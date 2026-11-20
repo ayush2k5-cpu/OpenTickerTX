@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 
 from opentickertx.routes.deps import Con
+from opentickertx.signals import signals
 from opentickertx.store import read_bars
 
 router = APIRouter(prefix="/api")
@@ -28,6 +29,73 @@ def search(con: Con, q: str = "") -> list[dict]:
             {"term": term},
         ).fetchall()
     return [{"symbol": symbol, "name": name} for symbol, name in rows]
+
+
+RETURN_FIELDS = {
+    "1W": "return_1w",
+    "1M": "return_1m",
+    "3M": "return_3m",
+    "6M": "return_6m",
+    "1Y": "return_1y",
+}
+STAT_FIELDS = [
+    "last_close",
+    "day_change_pct",
+    "high_52w",
+    "low_52w",
+    "dist_high_52w_pct",
+    "dist_low_52w_pct",
+    "sma_20",
+    "sma_50",
+    "sma_200",
+    "price_vs_sma_20_pct",
+    "price_vs_sma_50_pct",
+    "price_vs_sma_200_pct",
+    "ema_20",
+    "rsi_14",
+    "macd",
+    "macd_signal",
+    "avg_volume_20d",
+    "volume_spike_ratio",
+    "volatility_20d",
+    "atr_14",
+    "turnover",
+]
+
+
+@router.get("/stocks/{symbol}")
+def stock_detail(con: Con, symbol: str) -> dict:
+    with con.cursor() as cursor:
+        instrument = cursor.execute(
+            "SELECT symbol, name, sector FROM instruments WHERE symbol = ?", [symbol.upper()]
+        ).fetchone()
+        if instrument is None:
+            raise HTTPException(status_code=404, detail="Symbol not found")
+        symbol, name, sector = instrument
+
+        cursor.execute("SELECT * FROM metrics_latest WHERE symbol = ?", [symbol])
+        row = cursor.fetchone()
+        metrics = dict(zip([c[0] for c in cursor.description], row, strict=True)) if row else {}
+        actions = cursor.execute(
+            "SELECT ex_date, kind, ratio, amount FROM corporate_actions WHERE symbol = ?"
+            " ORDER BY ex_date DESC, kind",
+            [symbol],
+        ).fetchall()
+
+    as_of = metrics.get("as_of")
+    return {
+        "symbol": symbol,
+        "name": name,
+        "sector": sector,
+        "as_of": as_of.isoformat() if as_of else None,
+        "stats": {f: metrics.get(f) for f in STAT_FIELDS},
+        "returns": {label: metrics.get(f) for label, f in RETURN_FIELDS.items()},
+        "signals": signals(metrics),
+        "corporate_actions": [
+            {"ex_date": d.isoformat(), "kind": kind, "ratio": ratio, "amount": amount}
+            for d, kind, ratio, amount in actions
+        ],
+    }
 
 
 @router.get("/stocks/{symbol}/bars")

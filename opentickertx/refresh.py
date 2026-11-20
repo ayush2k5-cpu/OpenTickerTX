@@ -13,7 +13,9 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
+from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
 from opentickertx.source import Bar, MarketSource
+from opentickertx.store import read_bars
 
 SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
@@ -131,6 +133,7 @@ class Refresher:
         rows = 0
         try:
             rows, errors = self._refresh(cur)
+            self._write_metrics(cur)
             status = "failed" if errors else "success"
             error = (
                 f"{len(errors)} of {self._progress['total']} steps failed; first: {errors[0]}"
@@ -248,6 +251,32 @@ class Refresher:
                         self._progress["errors"] += 1
                     self._progress["done"] += 1
         return state["rows"], state["errors"]
+
+    def _write_metrics(self, cur) -> None:
+        """Rebuild metrics_latest from adjusted bars: one row per equity that has bars."""
+        symbols = [
+            r[0]
+            for r in cur.execute(
+                "SELECT DISTINCT symbol FROM daily_bars b JOIN instruments i USING (symbol)"
+                " WHERE NOT i.is_index ORDER BY symbol"
+            ).fetchall()
+        ]
+        marks = ", ".join("?" * (len(METRIC_COLUMNS) + 1))
+        cur.execute("BEGIN")
+        try:
+            cur.execute("DELETE FROM metrics_latest")
+            for symbol in symbols:
+                m = compute_metrics(read_bars(cur, symbol, None, None))
+                if m:
+                    cur.execute(
+                        f"INSERT INTO metrics_latest (symbol, {', '.join(METRIC_COLUMNS)})"
+                        f" VALUES ({marks})",
+                        [symbol, *(m[c] for c in METRIC_COLUMNS)],
+                    )
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
 
     def _sync_instruments(self, cur) -> None:
         listed = cur.execute("SELECT count(*) FROM instruments WHERE NOT is_index").fetchone()[0]

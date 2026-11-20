@@ -18,7 +18,97 @@ const changePercent = new Intl.NumberFormat("en-IN", {
   signDisplay: "exceptZero",
 });
 
+type Detail = {
+  stats: Record<string, number | null>;
+  returns: Record<string, number | null>;
+  signals: string[];
+  corporate_actions: { ex_date: string; kind: string; ratio: number | null; amount: number | null }[];
+};
+
+const plain = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const price = (v: number) => currency.format(v);
+const percentValue = (v: number) => `${plain.format(v)}%`;
+const times = (v: number) => `${plain.format(v)}×`;
+const STATS: [string, string, (v: number) => string][] = [
+  ["high_52w", "52-week high", price],
+  ["low_52w", "52-week low", price],
+  ["dist_high_52w_pct", "From 52-week high", percentValue],
+  ["dist_low_52w_pct", "From 52-week low", percentValue],
+  ["sma_20", "20-day average", price],
+  ["sma_50", "50-day average", price],
+  ["sma_200", "200-day average", price],
+  ["ema_20", "20-day EMA", price],
+  ["rsi_14", "RSI (14)", plain.format],
+  ["macd", "MACD", plain.format],
+  ["macd_signal", "MACD signal", plain.format],
+  ["avg_volume_20d", "Avg volume (20d)", plain.format],
+  ["volume_spike_ratio", "Volume vs average", times],
+  ["volatility_20d", "Volatility (20d, yearly)", percentValue],
+  ["atr_14", "ATR (14)", price],
+  ["turnover", "Turnover", price],
+];
+
+function Signals({ detail }: { detail: Detail }) {
+  return (
+    <div className="stock-detail">
+      <section className="stock-card" aria-label="Key stats">
+        <h2>Key stats</h2>
+        <dl className="stock-stats">
+          {STATS.map(([key, label, format]) => {
+            const value = detail.stats[key];
+            return (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>{value == null ? "—" : format(value)}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </section>
+      <section className="stock-card" aria-label="Returns">
+        <h2>Returns</h2>
+        <dl className="stock-stats stock-returns">
+          {Object.entries(detail.returns).map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className={value ? (value > 0 ? "stock-up" : "stock-down") : undefined}>
+                {value == null ? "—" : percentValue(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section className="stock-card" aria-label="Signals">
+        <h2>Signals</h2>
+        {detail.signals.length ? (
+          <ul>
+            {detail.signals.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">Not enough history for signals yet.</p>
+        )}
+        <p className="muted">Signals describe the current state of the data. They are not advice.</p>
+      </section>
+    </div>
+  );
+}
+
 function StockDetails({ symbol }: { symbol: string }) {
+  const [detail, setDetail] = useState<Detail | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/stocks/${encodeURIComponent(symbol)}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: Detail | null) => {
+        if (!controller.signal.aborted) setDetail(data);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [symbol]);
+
   const [range, setRange] = useState<Range>("1Y");
   const [candles, setCandles] = useState(false);
   const [stock, setStock] = useState<StockBars | null>(null);
@@ -120,6 +210,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           </div>
         </div>
       )}
+      {detail && <Signals detail={detail} />}
       {error && !stock && <p role="alert">{error}</p>}
     </section>
   );
