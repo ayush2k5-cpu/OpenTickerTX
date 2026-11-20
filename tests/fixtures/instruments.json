@@ -1,0 +1,4 @@
+[
+  {"symbol": "AAA", "name": "Alpha Industries", "isin": "INE000A01010", "series": "EQ", "sector": "Industrials"},
+  {"symbol": "NIFTY 50", "name": "Nifty 50", "is_index": true}
+]

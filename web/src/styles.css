@@ -1,0 +1,109 @@
+:root {
+  --bg: #0b0d14;
+  --surface: #141826;
+  --border: #252b3f;
+  --text: #e9ecf6;
+  --muted: #8a93ad;
+  --accent: #7cf5c2;
+  --accent-ink: #06231a;
+
+  --fs-sm: 0.8125rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.5rem;
+  --fs-xl: 2.25rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-md) / 1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+}
+
+.search {
+  flex: 0 1 22rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--text);
+}
+
+.nav {
+  display: flex;
+  gap: 0.25rem;
+  margin-right: auto;
+}
+
+.nav button {
+  padding: 0.4rem 0.9rem;
+  background: none;
+  border: 0;
+  border-radius: 0.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.badge {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.content {
+  flex: 1;
+  padding: 2rem 1.5rem;
+}
+
+.content h1 {
+  margin: 0 0 0.5rem;
+  font-size: var(--fs-xl);
+  letter-spacing: -0.03em;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+}

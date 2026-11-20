@@ -1,0 +1,63 @@
+import argparse
+import shutil
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+import uvicorn
+
+from opentickertx.api import create_app
+from opentickertx.config import load_config
+from opentickertx.store import open_store
+
+HOST = "127.0.0.1"
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def ensure_ui_built() -> Path:
+    dist = WEB_DIR / "dist"
+    if (dist / "index.html").is_file():
+        return dist
+    npm = shutil.which("npm")
+    if npm is None:
+        sys.exit(
+            "No built UI found and npm (Node.js) is not installed. "
+            "Install Node.js, then run start again."
+        )
+    print("Building the UI (first run only)...")
+    for step in (["install"], ["run", "build"]):
+        if subprocess.run([npm, *step], cwd=WEB_DIR).returncode != 0:
+            sys.exit(f"UI build failed at 'npm {' '.join(step)}'.")
+    return dist
+
+
+def start(port: int, open_browser: bool) -> None:
+    config = load_config()
+    dist = ensure_ui_built()
+    con = open_store(config.db_path)
+    url = f"http://{HOST}:{port}/"
+    if open_browser:
+        threading.Timer(1.0, webbrowser.open, args=[url]).start()
+    print(f"Data folder: {config.data_dir}\nServing {url}")
+    uvicorn.run(create_app(con, dist), host=HOST, port=port)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="opentickertx")
+    sub = parser.add_subparsers(dest="command", required=True)
+    start_p = sub.add_parser("start", help="serve the app and open the browser")
+    start_p.add_argument("--port", type=int, default=8000)
+    start_p.add_argument("--no-browser", action="store_true")
+    sub.add_parser("update", help="fetch new data since the last run")
+    args = parser.parse_args(argv)
+
+    if args.command == "start":
+        start(args.port, not args.no_browser)
+    else:
+        print("not built yet")
+
+
+if __name__ == "__main__":
+    main()
