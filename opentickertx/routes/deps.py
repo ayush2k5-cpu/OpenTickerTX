@@ -5,7 +5,8 @@ from fastapi import Depends, Request
 
 
 def get_con(request: Request) -> duckdb.DuckDBPyConnection:
-    return request.app.state.con
+    # A cursor per request: the refresh job writes on its own thread while routes read.
+    return request.app.state.con.cursor()
 
 
 # Route handlers take `con: Con`.

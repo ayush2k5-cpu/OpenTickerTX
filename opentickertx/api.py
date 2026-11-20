@@ -5,12 +5,19 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
 from opentickertx import __version__
+from opentickertx.nse_source import NseMcpSource
+from opentickertx.refresh import Refresher
 from opentickertx.routes import ROUTERS
 
 
-def create_app(con: duckdb.DuckDBPyConnection, web_dist: Path | None = None) -> FastAPI:
+def create_app(
+    con: duckdb.DuckDBPyConnection,
+    web_dist: Path | None = None,
+    refresher: Refresher | None = None,
+) -> FastAPI:
     app = FastAPI(title="OpenTickerTX", version=__version__)
     app.state.con = con
+    app.state.refresher = refresher or Refresher(con, NseMcpSource())
     for router in ROUTERS:
         app.include_router(router)
 

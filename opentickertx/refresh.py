@@ -1,0 +1,265 @@
+"""Refresh job: first-run backfill and daily update through one code path.
+
+Each symbol's history is fetched whole, then written in one transaction, so an interrupted run
+leaves a symbol either complete or absent. Symbols with no bars are fetched from the backfill
+start; symbols with bars take the latest day in bulk, and a history call only when more than one
+trading day is missing.
+"""
+
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timedelta
+
+import duckdb
+
+from opentickertx.source import Bar, MarketSource
+
+SOURCE_FLOOR = date(2021, 11, 22)
+MAX_YEARS = 5
+BULK_SIZE = 50
+INDEX_NAMES = [
+    "Nifty 50",
+    "Nifty Next 50",
+    "Nifty Bank",
+    "India VIX",
+    "Nifty IT",
+    "Nifty Auto",
+    "Nifty Pharma",
+    "Nifty FMCG",
+    "Nifty Metal",
+]
+
+# (label, fetch, apply): fetch runs in a worker thread, apply on the calling thread with its
+# result and may return follow-up items.
+Item = tuple[str, Callable[[], object], Callable[[object], "list[Item] | None"]]
+
+
+def weekdays_between(a: date, b: date) -> int:
+    """Weekdays strictly between two dates: a trading-day gap proxy that ignores holidays."""
+    return sum(1 for n in range(1, (b - a).days) if (a + timedelta(days=n)).weekday() < 5)
+
+
+class Refresher:
+    def __init__(
+        self,
+        con: duckdb.DuckDBPyConnection,
+        source: MarketSource,
+        years: int = 1,
+        workers: int = 4,
+        today: Callable[[], date] = date.today,
+    ):
+        self._con = con
+        self._source = source
+        self._years = max(1, min(years, MAX_YEARS))
+        self._workers = max(1, workers)
+        self._today = today
+        self._lock = threading.Lock()
+        self._progress = {"kind": None, "done": 0, "total": 0, "errors": 0}
+
+    def run(self) -> bool:
+        """Blocking run for the CLI. True when every step succeeded."""
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("a refresh is already running")
+        try:
+            return self._execute()
+        finally:
+            self._lock.release()
+
+    def start_background(self) -> bool:
+        """Start a run on a thread. False when one is already running."""
+        if not self._lock.acquire(blocking=False):
+            return False
+
+        def target() -> None:
+            try:
+                self._execute()
+            finally:
+                self._lock.release()
+
+        threading.Thread(target=target, daemon=True).start()
+        return True
+
+    def needs_backfill(self) -> bool:
+        cur = self._con.cursor()
+        row = cur.execute(
+            "SELECT count(*) FILTER (WHERE active AND NOT EXISTS"
+            " (SELECT 1 FROM daily_bars b WHERE b.symbol = i.symbol)), count(*)"
+            " FROM instruments i WHERE NOT is_index"
+        ).fetchone()
+        return row[1] == 0 or row[0] > 0
+
+    def status(self) -> dict:
+        cur = self._con.cursor()
+        last_success = cur.execute(
+            "SELECT max(finished) FROM refresh_runs WHERE status = 'success'"
+        ).fetchone()[0]
+        last = cur.execute(
+            "SELECT status, error FROM refresh_runs WHERE status <> 'running'"
+            " ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        running = self._lock.locked()
+        p = self._progress
+        return {
+            "state": "running" if running else "idle",
+            "kind": p["kind"] if running else None,
+            "done": p["done"] if running else 0,
+            "remaining": max(p["total"] - p["done"], 0) if running else 0,
+            "errors": p["errors"] if running else 0,
+            "last_success": last_success.isoformat() if last_success else None,
+            "last_error": last[1] if last and last[0] == "failed" else None,
+        }
+
+    def _execute(self) -> bool:
+        cur = self._con.cursor()
+        now = datetime.now()
+        cur.execute(
+            "UPDATE refresh_runs SET status = 'interrupted', finished = ? WHERE status = 'running'",
+            [now],
+        )
+        has_bars = cur.execute(
+            "SELECT count(*) FROM daily_bars b JOIN instruments i USING (symbol)"
+            " WHERE NOT i.is_index"
+        ).fetchone()[0]
+        kind = "update" if has_bars else "backfill"
+        self._progress = {"kind": kind, "done": 0, "total": 0, "errors": 0}
+        run_id = cur.execute(
+            "INSERT INTO refresh_runs (started, kind, status, rows) VALUES (?, ?, 'running', 0)"
+            " RETURNING id",
+            [now, kind],
+        ).fetchone()[0]
+        rows = 0
+        try:
+            rows, errors = self._refresh(cur)
+            status = "failed" if errors else "success"
+            error = (
+                f"{len(errors)} of {self._progress['total']} steps failed; first: {errors[0]}"
+                if errors
+                else None
+            )
+        except Exception as e:
+            status, error = "failed", f"{type(e).__name__}: {e}"
+        cur.execute(
+            "UPDATE refresh_runs SET finished = ?, status = ?, rows = ?, error = ? WHERE id = ?",
+            [datetime.now(), status, rows, error, run_id],
+        )
+        return status == "success"
+
+    def _refresh(self, cur) -> tuple[int, list[str]]:
+        today = self._today()
+        floor = max(SOURCE_FLOOR, today - timedelta(days=365 * self._years))
+        self._sync_instruments(cur)
+        last = dict(
+            cur.execute("SELECT symbol, max(date) FROM daily_bars GROUP BY symbol").fetchall()
+        )
+        equities = [
+            r[0]
+            for r in cur.execute(
+                "SELECT symbol FROM instruments WHERE NOT is_index AND active ORDER BY symbol"
+            ).fetchall()
+        ]
+        state = {"rows": 0, "errors": []}
+
+        def write(bars: list[Bar]) -> None:
+            fresh = [b for b in bars if b.date > last.get(b.symbol, date.min)]
+            if not fresh:
+                return
+            cur.execute("BEGIN")
+            try:
+                cur.executemany(
+                    "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            b.symbol,
+                            b.date,
+                            b.open,
+                            b.high,
+                            b.low,
+                            b.close,
+                            b.prev_close,
+                            b.volume,
+                            b.turnover,
+                            b.trades,
+                        )
+                        for b in fresh
+                    ],
+                )
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            for b in fresh:
+                last[b.symbol] = max(b.date, last.get(b.symbol, date.min))
+            state["rows"] += len(fresh)
+
+        def history(symbol: str, start: date, end: date, deactivate_if_empty: bool) -> Item:
+            def apply(bars):
+                if bars:
+                    write(bars)
+                elif deactivate_if_empty:
+                    cur.execute("UPDATE instruments SET active = FALSE WHERE symbol = ?", [symbol])
+                else:
+                    # A gap fill always ends on a day the bulk quote just returned, so an empty
+                    # answer means the source failed; report it instead of exiting as a success.
+                    raise RuntimeError(f"no history returned for gap {start} to {end}")
+
+            return symbol, lambda: self._source.fetch_bars(symbol, start, end), apply
+
+        def index_history(name: str, start: date) -> Item:
+            return name, lambda: self._source.fetch_index_bars(name, start, today), write
+
+        def bulk(chunk: list[str]) -> Item:
+            def apply(bars):
+                direct, follow_ups = [], []
+                for b in bars:
+                    prev = last.get(b.symbol)
+                    if prev is None or b.date <= prev:
+                        continue
+                    if weekdays_between(prev, b.date) > 0:
+                        follow_ups.append(
+                            history(b.symbol, prev + timedelta(days=1), b.date, False)
+                        )
+                    else:
+                        direct.append(b)
+                write(direct)
+                return follow_ups
+
+            return f"{chunk[0]}..", lambda: self._source.fetch_latest_bars(chunk), apply
+
+        items: list[Item] = [history(s, floor, today, True) for s in equities if s not in last]
+        have = [s for s in equities if s in last]
+        items += [bulk(have[i : i + BULK_SIZE]) for i in range(0, len(have), BULK_SIZE)]
+        for name in INDEX_NAMES:
+            start = last[name] + timedelta(days=1) if name in last else floor
+            if start <= today:
+                items.append(index_history(name, start))
+
+        with ThreadPoolExecutor(max_workers=self._workers) as pool:
+            while items:
+                self._progress["total"] += len(items)
+                futures = {pool.submit(fetch): (label, apply) for label, fetch, apply in items}
+                items = []
+                for f in as_completed(futures):
+                    label, apply = futures[f]
+                    try:
+                        items += apply(f.result()) or []
+                    except Exception as e:
+                        state["errors"].append(f"{label}: {e}")
+                        self._progress["errors"] += 1
+                    self._progress["done"] += 1
+        return state["rows"], state["errors"]
+
+    def _sync_instruments(self, cur) -> None:
+        listed = cur.execute("SELECT count(*) FROM instruments WHERE NOT is_index").fetchone()[0]
+        if not listed:
+            for i in self._source.list_instruments():
+                cur.execute(
+                    "INSERT OR IGNORE INTO instruments"
+                    " (symbol, isin, name, series, sector, is_index) VALUES (?, ?, ?, ?, ?, ?)",
+                    [i.symbol, i.isin, i.name, i.series, i.sector, i.is_index],
+                )
+        for name in INDEX_NAMES:
+            cur.execute(
+                "INSERT OR IGNORE INTO instruments (symbol, name, is_index) VALUES (?, ?, TRUE)",
+                [name, name],
+            )

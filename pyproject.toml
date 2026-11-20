@@ -13,6 +13,7 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "duckdb",
+    "mcp",
 ]
 
 [project.optional-dependencies]
@@ -34,3 +35,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["live: calls the real NSE servers, runs only when OTX_LIVE is set"]

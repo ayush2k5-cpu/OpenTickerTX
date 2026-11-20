@@ -11,7 +11,7 @@ from typing import Protocol
 @dataclass(frozen=True)
 class Instrument:
     symbol: str
-    name: str
+    name: str | None = None
     isin: str | None = None
     series: str | None = None
     sector: str | None = None
@@ -53,6 +53,10 @@ class MarketSource(Protocol):
     def list_instruments(self) -> list[Instrument]: ...
 
     def fetch_bars(self, symbol: str, start: date, end: date) -> list[Bar]: ...
+
+    def fetch_latest_bars(self, symbols: list[str]) -> list[Bar]:
+        """The latest trading day's bar for each symbol (at most 50 per call)."""
+        ...
 
     def fetch_index_bars(self, index: str, start: date, end: date) -> list[Bar]: ...
 

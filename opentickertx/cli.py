@@ -9,7 +9,9 @@ from pathlib import Path
 import uvicorn
 
 from opentickertx.api import create_app
-from opentickertx.config import load_config
+from opentickertx.config import Config, load_config
+from opentickertx.nse_source import NseMcpSource
+from opentickertx.refresh import Refresher
 from opentickertx.store import open_store
 
 HOST = "127.0.0.1"
@@ -33,15 +35,33 @@ def ensure_ui_built() -> Path:
     return dist
 
 
+def make_refresher(config: Config, con) -> Refresher:
+    return Refresher(con, NseMcpSource(), config.backfill_years, config.workers)
+
+
 def start(port: int, open_browser: bool) -> None:
     config = load_config()
     dist = ensure_ui_built()
     con = open_store(config.db_path)
+    refresher = make_refresher(config, con)
+    if refresher.needs_backfill():
+        print("Fetching price history in the background. The app stays usable meanwhile.")
+        refresher.start_background()
     url = f"http://{HOST}:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
     print(f"Data folder: {config.data_dir}\nServing {url}")
-    uvicorn.run(create_app(con, dist), host=HOST, port=port)
+    uvicorn.run(create_app(con, dist, refresher), host=HOST, port=port)
+
+
+def update() -> None:
+    config = load_config()
+    con = open_store(config.db_path)
+    refresher = make_refresher(config, con)
+    if not refresher.run():
+        error = refresher.status()["last_error"]
+        sys.exit(f"Update failed: {error}\nYour existing data was kept.")
+    print("Update finished.")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -56,7 +76,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "start":
         start(args.port, not args.no_browser)
     else:
-        print("not built yet")
+        update()
 
 
 if __name__ == "__main__":
