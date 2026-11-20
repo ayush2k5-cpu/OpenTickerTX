@@ -1,5 +1,5 @@
 # OpenTickerTX — Spec (Week 1 slice + Week 2 outline)
-*Written 2026-11-20 from three grilling rounds with Ayush (Q1 to Q23, all in `research.md`). Nothing is built. Items marked **SETTLE** are unverified facts: a spike ticket confirms them before dependent work starts.*
+*Written 2026-11-20. Items marked **SETTLE** were unverified facts; most are now settled in `docs/NseMcpNotes.md`.*
 
 ## Problem Statement
 
@@ -146,7 +146,7 @@ The repo is public under MIT and ships no NSE data. Each user fetches their own 
 
 **What a good test is here:** it checks external behaviour (what the API returns, what the adapter maps) and never internal structure. A refactor that keeps behaviour must not break a test. Tests use the fake MarketSource and a temporary DuckDB file; no test hits the network by default.
 
-**Proposed seams (confirm with Ayush before tickets):**
+**Test seams (agreed 2026-11-20):**
 1. **HTTP API seam (main).** Seed a temp database through the real refresh job using the fake MarketSource fed by fixture bars, then call the API through FastAPI's test client. This one seam covers store, refresh, adjustment, metrics, screener, mood and watchlist.
 2. **MarketSource contract seam.** The NSE MCP adapter is tested against recorded real responses saved as fixtures (recorded in the spike). One live smoke test, marked and skipped by default, calls the real servers on demand.
 3. **Maths seam.** Metrics and mood functions are tested directly against small hand-checked series (for example a known RSI series), because a maths error can hide behind plausible API output.
@@ -158,7 +158,7 @@ The repo is public under MIT and ships no NSE data. Each user fetches their own 
 ## Out of Scope (week 1)
 
 - Fundamentals of any kind, the six-pillar scorecard, red flags, forecasts, peer compare (week 2).
-- Portfolio, news, ETFs, mutual funds, BSE, F&O, IPOs (queue after week 2, in the order in `research.md`).
+- Portfolio, news, ETFs, mutual funds, BSE, F&O, IPOs (queue after week 2, in this order: ETFs, mutual funds, BSE, F&O, IPOs).
 - OR conditions in the screener, custom formula fields, alerts and notifications.
 - Live ticks, intraday candles, broker linking, accounts, hosting, mobile app.
 - Shipping any NSE data in the repo. Using the data for AI training or fine-tuning.
@@ -174,5 +174,5 @@ The repo is public under MIT and ships no NSE data. Each user fetches their own 
 5. Forecasts: own growth-trend projection of revenue and EPS, labelled "model estimate, not analyst view".
 6. Peer compare: side-by-side table of a stock and its sector peers.
 
-### Week 1 definition of done (from Q23)
+### Week 1 definition of done
 One command starts the app; first run backfills; about 20 filters and 5 presets work; stock page shows chart and key stats; watchlist works; market overview shows the Mood Index; tests pass; README written.
