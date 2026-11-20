@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
+import { NavLink, Route, Routes } from "react-router";
 import { formatAsOf } from "./format";
-
-const PAGES = ["Market", "Screener", "Watchlist"] as const;
-type Page = (typeof PAGES)[number];
+import { PAGES } from "./pages/registry";
 
 type Health = { app_version: string; schema_version: number; data_as_of: string | null };
 
 export default function App() {
-  const [page, setPage] = useState<Page>("Market");
   const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => {
@@ -23,17 +21,20 @@ export default function App() {
         <span className="brand">OpenTickerTX</span>
         <input className="search" type="search" placeholder="Search stocks (coming soon)" disabled />
         <nav className="nav">
-          {PAGES.map((p) => (
-            <button key={p} className={p === page ? "active" : ""} onClick={() => setPage(p)}>
-              {p}
-            </button>
+          {PAGES.filter((p) => p.navLabel).map((p) => (
+            <NavLink key={p.path} to={p.path} end>
+              {p.navLabel}
+            </NavLink>
           ))}
         </nav>
         <span className="badge">{health ? formatAsOf(health.data_as_of) : "Connecting..."}</span>
       </header>
       <main className="content">
-        <h1>{page}</h1>
-        <p className="muted">This page is not built yet.</p>
+        <Routes>
+          {PAGES.map(({ path, component: Page }) => (
+            <Route key={path} path={path} element={<Page />} />
+          ))}
+        </Routes>
       </main>
       <footer className="footer">Not investment advice. Not SEBI registered.</footer>
     </div>
