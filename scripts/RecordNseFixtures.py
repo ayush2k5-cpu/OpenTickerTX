@@ -20,15 +20,43 @@ OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "nse"
 
 CALLS = {
     EOD: [
-        ("eod_stock_history_reliance", "get_stock_history", {"symbol": "RELIANCE", "months": 3, "endDate": "2026-11-13"}),
-        ("eod_corporate_actions_reliance", "get_corporate_actions", {"symbol": "RELIANCE", "fromDate": "2021-11-01", "toDate": "2026-11-20"}),
+        (
+            "eod_stock_history_reliance",
+            "get_stock_history",
+            {"symbol": "RELIANCE", "months": 3, "endDate": "2026-11-13"},
+        ),
+        (
+            "eod_corporate_actions_reliance",
+            "get_corporate_actions",
+            {"symbol": "RELIANCE", "fromDate": "2021-11-01", "toDate": "2026-11-20"},
+        ),
         ("eod_bulk_quote", "get_bulk_quote", {"symbols": ["RELIANCE", "TCS", "INFY"]}),
-        ("eod_index_history_nifty50", "get_index_history", {"indexName": "Nifty 50", "months": 1, "endDate": "2026-11-13"}),
-        ("eod_index_history_vix", "get_index_history", {"indexName": "India VIX", "months": 1, "endDate": "2026-11-13"}),
-        ("eod_index_snapshot_nifty", "get_index_snapshot", {"date": "2026-11-13", "filter": "nifty 50"}),
+        (
+            "eod_index_history_nifty50",
+            "get_index_history",
+            {"indexName": "Nifty 50", "months": 1, "endDate": "2026-11-13"},
+        ),
+        (
+            "eod_index_history_vix",
+            "get_index_history",
+            {"indexName": "India VIX", "months": 1, "endDate": "2026-11-13"},
+        ),
+        (
+            "eod_index_snapshot_nifty",
+            "get_index_snapshot",
+            {"date": "2026-11-13", "filter": "nifty 50"},
+        ),
         ("eod_market_breadth", "get_market_breadth", {"date": "2026-11-13"}),
-        ("eod_top_movers_gain", "get_top_movers", {"date": "2026-11-13", "n": 5, "direction": "gain"}),
-        ("eod_top_by_volume", "get_top_by_volume", {"date": "2026-11-13", "n": 5, "sortBy": "volume"}),
+        (
+            "eod_top_movers_gain",
+            "get_top_movers",
+            {"date": "2026-11-13", "n": 5, "direction": "gain"},
+        ),
+        (
+            "eod_top_by_volume",
+            "get_top_by_volume",
+            {"date": "2026-11-13", "n": 5, "sortBy": "volume"},
+        ),
         ("eod_lookup_symbol", "nse_lookup_symbol", {"query": "TATA"}),
         ("eod_search_symbols", "search_symbols", {"query": "HDFC"}),
         ("eod_market_mood", "get_market_mood", {"date": "2026-11-13"}),
@@ -57,9 +85,15 @@ async def record(url, calls):
                         parsed.append(json.loads(t))
                     except ValueError:
                         parsed.append(t)
-                body = {"tool": tool, "args": args, "is_error": bool(getattr(res, "is_error", getattr(res, "isError", False))),
-                        "content": parsed[0] if len(parsed) == 1 else parsed}
-                (OUT / f"{name}.json").write_text(json.dumps(body, indent=1, ensure_ascii=False), encoding="utf-8")
+                body = {
+                    "tool": tool,
+                    "args": args,
+                    "is_error": bool(getattr(res, "is_error", getattr(res, "isError", False))),
+                    "content": parsed[0] if len(parsed) == 1 else parsed,
+                }
+                (OUT / f"{name}.json").write_text(
+                    json.dumps(body, indent=1, ensure_ascii=False), encoding="utf-8"
+                )
                 print(f"{name}: {ms} ms, {sum(len(t) for t in texts)} chars")
 
 
