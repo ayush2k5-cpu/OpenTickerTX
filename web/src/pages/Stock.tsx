@@ -5,8 +5,16 @@ import StockChart, { type Bar } from "./StockChart";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
 type Range = (typeof RANGES)[number];
-type StockBars = { symbol: string; name: string | null; bars: Bar[] };
+const ACTION_LABELS = { split: "Split", bonus: "Bonus", dividend: "Dividend", other: "Other" };
+type CorporateAction = { ex_date: string; kind: keyof typeof ACTION_LABELS; purpose: string };
+type StockBars = {
+  symbol: string;
+  name: string | null;
+  bars: Bar[];
+  corporate_actions: CorporateAction[];
+};
 
+const exDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const changeAmount = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -252,6 +260,32 @@ function StockDetails({ symbol }: { symbol: string }) {
       )}
       {detail && <Signals detail={detail} />}
       {error && !stock && <p role="alert">{error}</p>}
+      {stock && (
+        <section className="stock-actions" aria-labelledby="stock-actions-heading">
+          <h2 id="stock-actions-heading">Recent corporate actions</h2>
+          {stock.corporate_actions.length ? (
+            <ul>
+              {stock.corporate_actions.map((action) => (
+                <li key={JSON.stringify([action.ex_date, action.kind, action.purpose])}>
+                  <div>
+                    <strong>{ACTION_LABELS[action.kind]}</strong>
+                    {action.purpose && <p>{action.purpose}</p>}
+                    {(action.kind === "other" || action.kind === "dividend") && (
+                      <p className="muted">Prices not adjusted for this event.</p>
+                    )}
+                  </div>
+                  <div className="muted">
+                    Ex-date{" "}
+                    <time dateTime={action.ex_date}>{exDate.format(new Date(action.ex_date))}</time>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No recent corporate actions.</p>
+          )}
+        </section>
+      )}
     </section>
   );
 }

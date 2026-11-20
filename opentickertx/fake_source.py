@@ -4,7 +4,7 @@ Fixture folder layout (all JSON, all optional):
     instruments.json          [{symbol, name, isin?, series?, sector?, is_index?}]
     bars.json                 {symbol: [{date, open, high, low, close, prev_close?, volume, ...}]}
     index_bars.json           same shape, keyed by index name
-    corporate_actions.json    [{symbol, ex_date, kind, ratio?, amount?}]
+    corporate_actions.json    [{symbol, ex_date, kind, adjustment_factor?, purpose?, ...}]
     quotes.json               [{symbol, price, change, time}]
     index_constituents.json   {index: [symbol]}
 """

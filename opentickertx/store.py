@@ -3,6 +3,8 @@ from pathlib import Path
 
 import duckdb
 
+from opentickertx.source import CorporateAction
+
 # Forward-only: each entry takes the schema from version N to N + 1. Never edit a shipped entry.
 MIGRATIONS: list[str] = [
     """
@@ -118,6 +120,24 @@ MIGRATIONS: list[str] = [
         error VARCHAR
     );
     """,
+    """
+    CREATE TABLE corporate_actions_v2 (
+        symbol VARCHAR,
+        ex_date DATE,
+        kind VARCHAR,
+        ratio DOUBLE,
+        amount DOUBLE,
+        purpose VARCHAR DEFAULT '',
+        adjustment_factor DOUBLE,
+        PRIMARY KEY (symbol, ex_date, kind, purpose),
+        CHECK (kind NOT IN ('split', 'bonus') OR
+               (isfinite(adjustment_factor) AND adjustment_factor > 0))
+    );
+    INSERT INTO corporate_actions_v2 (symbol, ex_date, kind, ratio, amount)
+        SELECT symbol, ex_date, kind, ratio, amount FROM corporate_actions;
+    DROP TABLE corporate_actions;
+    ALTER TABLE corporate_actions_v2 RENAME TO corporate_actions;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -151,6 +171,39 @@ def open_store(db_path: Path) -> duckdb.DuckDBPyConnection:
     return con
 
 
+def replace_corporate_actions(
+    con: duckdb.DuckDBPyConnection,
+    symbol: str,
+    start: date,
+    end: date,
+    actions: list[CorporateAction],
+) -> None:
+    """Replace a fetched window and rebuild the symbol's factors in the caller's transaction."""
+    con.execute(
+        "DELETE FROM corporate_actions WHERE symbol = ? AND ex_date BETWEEN ? AND ?",
+        [symbol, start, end],
+    )
+    if actions:
+        con.executemany(
+            "INSERT OR REPLACE INTO corporate_actions VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (a.symbol, a.ex_date, a.kind, a.ratio, a.amount, a.purpose, a.adjustment_factor)
+                for a in actions
+            ],
+        )
+    con.execute("DELETE FROM adjustment_factors WHERE symbol = ?", [symbol])
+    con.execute(
+        """
+        INSERT INTO adjustment_factors
+        SELECT symbol, ex_date, product(adjustment_factor)
+        FROM corporate_actions
+        WHERE symbol = ? AND kind IN ('split', 'bonus') AND adjustment_factor IS NOT NULL
+        GROUP BY symbol, ex_date
+        """,
+        [symbol],
+    )
+
+
 BAR_COLUMNS = ["date", "open", "high", "low", "close", "prev_close", "volume", "turnover", "trades"]
 PRICE_COLUMNS = ("open", "high", "low", "close", "prev_close")
 
@@ -165,15 +218,27 @@ def read_bars(
     """Daily bars, oldest first. Adjusted bars take every factor whose ex-date is after the bar."""
     cols = ", ".join("b." + c for c in BAR_COLUMNS)
     rows = con.execute(
-        "SELECT " + cols + ", coalesce((SELECT exp(sum(ln(f.factor))) FROM adjustment_factors f"
-        " WHERE f.symbol = b.symbol AND f.date > b.date), 1.0) AS factor"
-        " FROM daily_bars b WHERE b.symbol = ?"
-        " AND (?::DATE IS NULL OR b.date >= ?) AND (?::DATE IS NULL OR b.date <= ?)"
-        " ORDER BY b.date",
+        f"""
+        WITH bars AS (
+            SELECT *, lag(date) OVER w AS previous_date, lag(close) OVER w AS previous_close
+            FROM daily_bars WHERE symbol = ?
+            WINDOW w AS (ORDER BY date)
+        )
+        SELECT {cols}, coalesce(factors.price, 1.0), b.previous_close, factors.between_bars
+        FROM bars b
+        LEFT JOIN LATERAL (
+            SELECT product(f.factor) FILTER (WHERE f.date > b.date) AS price,
+                   product(f.factor) FILTER (WHERE f.date <= b.date) AS between_bars
+            FROM adjustment_factors f
+            WHERE f.symbol = b.symbol AND f.date > coalesce(b.previous_date, b.date)
+        ) factors ON true
+        WHERE (?::DATE IS NULL OR b.date >= ?) AND (?::DATE IS NULL OR b.date <= ?)
+        ORDER BY b.date
+        """,
         [symbol, start, start, end, end],
     ).fetchall()
     bars = []
-    for *values, factor in rows:
+    for *values, factor, previous_close, between_bars in rows:
         bar = dict(zip(BAR_COLUMNS, values, strict=True))
         if adjusted and factor != 1.0:
             for c in PRICE_COLUMNS:
@@ -181,5 +246,7 @@ def read_bars(
                     bar[c] *= factor
             if bar["volume"] is not None:
                 bar["volume"] = round(bar["volume"] / factor)
+        if adjusted and between_bars is not None and previous_close is not None:
+            bar["prev_close"] = previous_close * between_bars * factor
         bars.append(bar)
     return bars
