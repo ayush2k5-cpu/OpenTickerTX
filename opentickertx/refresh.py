@@ -198,6 +198,10 @@ class Refresher:
                     write(bars)
                 elif deactivate_if_empty:
                     cur.execute("UPDATE instruments SET active = FALSE WHERE symbol = ?", [symbol])
+                else:
+                    # A gap fill always ends on a day the bulk quote just returned, so an empty
+                    # answer means the source failed; report it instead of exiting as a success.
+                    raise RuntimeError(f"no history returned for gap {start} to {end}")
 
             return symbol, lambda: self._source.fetch_bars(symbol, start, end), apply
 

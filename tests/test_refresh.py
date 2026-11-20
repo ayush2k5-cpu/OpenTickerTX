@@ -139,6 +139,28 @@ def test_gap_longer_than_a_day_falls_back_to_history(con, spy):
     assert "history:BBB" not in spy.calls
 
 
+def test_empty_gap_fill_fails_the_run_and_is_retried_next_time(con, spy, monkeypatch):
+    refresher(con, spy).run()
+    con.execute("DELETE FROM daily_bars WHERE symbol = 'AAA' AND date >= ?", [DAYS[5]])
+    real = Spy.fetch_bars
+    monkeypatch.setattr(
+        Spy, "fetch_bars", lambda self, s, a, b: [] if s == "AAA" else real(self, s, a, b)
+    )
+
+    assert not refresher(con, spy).run()
+
+    status, error = con.execute(
+        "SELECT status, error FROM refresh_runs ORDER BY id DESC"
+    ).fetchone()
+    assert status == "failed" and "AAA" in error and "no history returned" in error
+    active = con.execute("SELECT active FROM instruments WHERE symbol = 'AAA'").fetchone()[0]
+    assert active is True
+
+    monkeypatch.setattr(Spy, "fetch_bars", real)
+    assert refresher(con, spy).run()
+    assert count(con, "AAA") == 10
+
+
 def test_mid_run_failure_keeps_good_data_and_resumes(con, spy):
     spy.fail = {"BBB"}
     r = refresher(con, spy)
