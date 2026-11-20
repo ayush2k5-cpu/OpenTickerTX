@@ -9,6 +9,7 @@ type Health = { app_version: string; schema_version: number; data_as_of: string 
 export default function App() {
   const [page, setPage] = useState<Page>("Market");
   const [health, setHealth] = useState<Health | null>(null);
+  const [showDataTerms, setShowDataTerms] = useState(false);
 
   useEffect(() => {
     fetch("/api/health")
@@ -35,7 +36,21 @@ export default function App() {
         <h1>{page}</h1>
         <p className="muted">This page is not built yet.</p>
       </main>
-      <footer className="footer">Not investment advice. Not SEBI registered.</footer>
+      <footer className="footer">
+        <div>Not investment advice. Not SEBI registered. OpenTickerTX provides market signals only, never buy or sell recommendations.</div>
+        <div className="footer-links">
+          <button type="button" className="footer-link-btn" onClick={() => setShowDataTerms((prev) => !prev)}>
+            {showDataTerms ? "Hide data terms" : "About data"}
+          </button>
+        </div>
+        {showDataTerms && (
+          <div className="data-terms-note">
+            NSE market data is fetched directly by your local machine for personal, informational, non-commercial use only.
+            Data cannot be redistributed, commercially exploited, or used to train or fine-tune AI models.
+            Refer to official NSE Terms of Use and NSE MCP terms for details.
+          </div>
+        )}
+      </footer>
     </div>
   );
 }
