@@ -1,20 +1,176 @@
 # OpenTickerTX
 
-A free, open-source stock screener for Indian markets that runs on your own machine. Beginner friendly, no accounts, no hosted service.
+A free, open-source stock screener for Indian markets (NSE) that runs locally on your machine. Beginner friendly, youth-oriented, privacy-preserving, with no accounts, no subscription, and no hosted servers.
 
-**Status:** early build. Nothing runs yet. Week 1 target: one command starts the app, first run fetches NSE price history, a screener with about 20 filters and 5 presets, stock pages with charts, a watchlist, and a market overview with a Market Mood Index.
+OpenTickerTX provides technical, price, and volume market signals only. It never gives investment advice or price targets.
 
-## Data
+---
 
-This repo ships no market data. On first run the app fetches end-of-day and delayed (1 to 3 minute) NSE data to a local file on your machine. NSE data is for personal, informational, non-commercial use only, and may not be used to train or fine-tune AI models. Check NSE's terms before you use it.
+## Requirements
+
+- **Python 3.12+**
+- **Node.js 20+** (with `npm`)
+
+---
+
+## Installation
+
+Clone the repository and install it in editable mode:
+
+```bash
+git clone https://github.com/ayush2k5-cpu/OpenTickerTX.git
+cd OpenTickerTX
+pip install -e .
+```
+
+> **Note:** Run `pip install -e .` rather than a plain `pip install .`. A non-editable install cannot locate the `web/` directory when building the frontend assets. The first start will run `npm install` and build the web UI automatically, so internet access is required once during the initial start.
+
+---
+
+## Running the App
+
+### Start the Web Application
+
+To launch the local web server and open the UI in your default browser:
+
+```bash
+opentickertx start
+```
+
+Optional flags:
+- `--port <PORT>`: Port to listen on (default: `8000`).
+- `--no-browser`: Start the server without opening the browser automatically.
+
+On first launch, if the database has not been seeded, a background backfill fetches historical NSE end-of-day data into your local database.
+
+### Update Data
+
+To incrementally refresh market data with the latest end-of-day figures:
+
+```bash
+opentickertx update
+```
+
+The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It is fast, safe, and designed for scheduled runs.
+
+---
+
+## Daily Scheduling
+
+You can keep your local data fresh automatically by running `opentickertx update` every weekday evening after market close (around 18:30 IST / 13:00 UTC).
+
+### Windows Task Scheduler
+
+To create a scheduled task on Windows running Monday through Friday at 18:30 IST:
+
+```cmd
+schtasks /create /tn "OpenTickerTX_DailyUpdate" /tr "\"%USERPROFILE%\.venv\Scripts\opentickertx.exe\" update" /sc weekly /d MON,TUE,WED,THU,FRI /st 18:30
+```
+
+*(Adjust the path to `opentickertx.exe` if your virtual environment is located elsewhere.)*
+
+To remove the scheduled task:
+```cmd
+schtasks /delete /tn "OpenTickerTX_DailyUpdate" /f
+```
+
+### Linux / macOS (cron)
+
+On systems with `cron`, edit your crontab using `crontab -e` and add the following entry (assuming the system timezone is set to IST):
+
+```cron
+30 18 * * 1-5 /path/to/venv/bin/opentickertx update >> /path/to/.opentickertx/update.log 2>&1
+```
+
+*(If your machine runs on UTC, schedule for `13:00 UTC`: `0 13 * * 1-5 ...`)*
+
+---
+
+## Data Storage, Backup, and Reset
+
+OpenTickerTX stores all application data in a single local DuckDB database file outside the repository so you never commit market data by accident.
+
+- **Default data directory:** `~/.opentickertx/`
+- **Database file:** `~/.opentickertx/opentickertx.duckdb`
+
+### Backup
+To back up your saved screens, watchlists, and cached market history, copy the `opentickertx.duckdb` file when the application is not running:
+```bash
+cp ~/.opentickertx/opentickertx.duckdb ~/.opentickertx/opentickertx.duckdb.bak
+```
+
+### Delete / Reset
+To reset your data completely and trigger a clean backfill on the next run, simply remove the database file:
+```bash
+rm ~/.opentickertx/opentickertx.duckdb
+```
+
+---
+
+## Configuration
+
+OpenTickerTX loads configuration with the following priority:
+1. Environment variables
+2. Configuration file at `~/.opentickertx.toml`
+3. Defaults (`~/.opentickertx`)
+
+### Environment Variables
+- `OPENTICKERTX_DATA_DIR`: Custom path to directory containing `opentickertx.duckdb`.
+- `OPENTICKERTX_CONFIG`: Custom path to a `.toml` configuration file.
+
+### Configuration File (`~/.opentickertx.toml`)
+Example configuration:
+```toml
+data_dir = "~/.opentickertx"
+```
+
+---
+
+## Data Terms and Usage
+
+This repository ships **no NSE market data**. Each user fetches data directly onto their personal machine.
+
+- **Informational and Personal Use:** NSE data accessed via NSE MCP endpoints and bhavcopy feeds is for personal, informational, and non-commercial use only.
+- **No AI Training:** NSE terms explicitly prohibit using market data to commercially exploit, train, or fine-tune AI models.
+- **No Redistribution:** Do not redistribute, re-host, or publish market data fetched by the application.
+- **Source References:**
+  - [NSE India MCP](https://mcp.nseindia.in/)
+  - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
+
+---
 
 ## Disclaimer
 
-Not investment advice. Not SEBI registered. OpenTickerTX shows scores and signals only; it never recommends buying or selling anything.
+**Not investment advice. Not SEBI registered.**
 
-## Setup
+OpenTickerTX is an analytical tool that calculates indicators, filters, and market signals. It does not provide buy or sell advice, price targets, or financial recommendations. Always conduct your own research before making investment decisions.
 
-Coming with the first working build: requirements, install, `start`, `update`, and daily scheduling.
+---
+
+## Contributing and Development
+
+Contributions are welcome! Please ensure code quality and test compliance before submitting pull requests:
+
+### Running Tests
+Python tests use `pytest` and never hit live networks (all tests use fake adapters and local fixtures):
+```bash
+pytest
+```
+
+Frontend tests and formatting:
+```bash
+cd web
+npm test
+```
+
+### Code Formatting and Linting
+Python code must adhere to Ruff formatting and lint rules:
+```bash
+ruff format .
+ruff check .
+```
+
+---
 
 ## Licence
 
