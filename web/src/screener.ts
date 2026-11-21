@@ -25,8 +25,11 @@ export type Draft = { id: number; field: string; op: Op; value: string; valueTo:
 export type Sort = { field: string; ascending: boolean };
 
 export type Condition = { field: string; op: Op; value?: number; value_to?: number };
+export type UniverseId = "all" | "nifty50" | "nifty100" | "nifty500" | "watchlist";
+export type Universe = { id: UniverseId; label: string; count: number };
+
 export type ScreenDefinition = {
-  universe: "all";
+  universe: UniverseId;
   conditions: Condition[];
   sort: Sort | null;
   limit: number;
@@ -73,9 +76,14 @@ export function toCondition(draft: Draft): Condition | null {
   return { field: draft.field, op: "between", value, value_to: valueTo };
 }
 
-export function toDefinition(drafts: Draft[], sort: Sort | null, limit = 100): ScreenDefinition {
+export function toDefinition(
+  drafts: Draft[],
+  sort: Sort | null,
+  limit = 100,
+  universe: UniverseId = "all",
+): ScreenDefinition {
   const conditions = drafts.map(toCondition).filter((c): c is Condition => c !== null);
-  return { universe: "all", conditions, sort, limit };
+  return { universe, conditions, sort, limit };
 }
 
 export function definitionToDrafts(definition: ScreenDefinition): Draft[] {
@@ -112,6 +120,12 @@ export async function runScreen(definition: ScreenDefinition, signal: AbortSigna
 export async function loadFields(signal: AbortSignal): Promise<ScreenField[]> {
   const response = await fetch("/api/screener/fields", { signal });
   if (!response.ok) throw new Error("Screener fields request failed");
+  return response.json();
+}
+
+export async function loadUniverses(signal?: AbortSignal): Promise<Universe[]> {
+  const response = await fetch("/api/screener/universes", { signal });
+  if (!response.ok) throw new Error("Failed to load universes");
   return response.json();
 }
 

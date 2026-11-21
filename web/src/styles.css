@@ -576,3 +576,10 @@ body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.universe-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.75rem;
+}

@@ -10,6 +10,8 @@ from typing import Literal
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
+from opentickertx.universes import INDEX_NAME_BY_ID, INDEXES
+
 
 @dataclass(frozen=True)
 class ScreenField:
@@ -163,15 +165,31 @@ class Sort(BaseModel):
 class ScreenDefinition(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    universe: Literal["all"] = "all"
+    universe: Literal["all", "nifty50", "nifty100", "nifty500", "watchlist"] = "all"
     conditions: list[Condition] = Field(default_factory=list, max_length=50)
     sort: Sort | None = None
     limit: int = Field(default=100, ge=1, le=MAX_LIMIT)
 
 
-def _where(conditions: list[Condition]) -> tuple[str, list[float]]:
+def _universe_clause(universe: str) -> tuple[list[str], list[str]]:
+    if universe == "all":
+        return [], []
+    if universe == "watchlist":
+        return ["i.symbol IN (SELECT symbol FROM watchlist)"], []
+    name = INDEX_NAME_BY_ID[universe]
+    latest = "SELECT max(as_of) FROM index_members WHERE index_name = ?"
+    clause = (
+        "i.symbol IN (SELECT symbol FROM index_members"
+        f" WHERE index_name = ? AND as_of = ({latest}))"
+    )
+    return [clause], [name, name]
+
+
+def _where(universe: str, conditions: list[Condition]) -> tuple[str, list[float | str]]:
     clauses = ["NOT coalesce(i.is_index, FALSE)", "coalesce(i.active, TRUE)"]
-    params: list[float] = []
+    universe_clauses, params = _universe_clause(universe)
+    clauses += universe_clauses
+    params = list(params)
     for c in conditions:
         field = FIELD_BY_ID.get(c.field)
         if field is None:
@@ -198,7 +216,7 @@ def _where(conditions: list[Condition]) -> tuple[str, list[float]]:
 
 
 def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> dict:
-    where, params = _where(definition.conditions)
+    where, params = _where(definition.universe, definition.conditions)
 
     columns = list(dict.fromkeys(c.field for c in definition.conditions)) or DEFAULT_COLUMNS
     order = "i.symbol"
@@ -226,3 +244,27 @@ def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> 
         "columns": columns,
         "rows": [dict(zip(keys, row, strict=True)) for row in rows],
     }
+
+
+def list_universes(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    """Pickable universes with the number of stocks each holds now (0 means not loaded yet)."""
+    counts = {
+        name: n
+        for name, n in con.execute(
+            "SELECT index_name, count(*) FROM index_members m JOIN instruments i USING (symbol)"
+            " WHERE m.as_of ="
+            " (SELECT max(as_of) FROM index_members WHERE index_name = m.index_name)"
+            " GROUP BY index_name"
+        ).fetchall()
+    }
+    everything = con.execute(
+        "SELECT count(*) FROM instruments WHERE NOT coalesce(is_index, FALSE)"
+    ).fetchone()[0]
+    watched = con.execute(
+        "SELECT count(*) FROM watchlist JOIN instruments USING (symbol)"
+    ).fetchone()[0]
+    return [
+        {"id": "all", "label": "All NSE equities", "count": everything},
+        *({"id": uid, "label": name, "count": counts.get(name, 0)} for uid, name, _ in INDEXES),
+        {"id": "watchlist", "label": "My watchlist", "count": watched},
+    ]
