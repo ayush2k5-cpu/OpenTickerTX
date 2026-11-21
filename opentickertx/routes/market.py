@@ -3,6 +3,7 @@ from datetime import date
 from fastapi import APIRouter
 
 from opentickertx.metrics import pct_change
+from opentickertx.mood import mood_block
 from opentickertx.refresh import INDEX_NAMES
 from opentickertx.routes.deps import Con
 
@@ -50,6 +51,7 @@ def market_overview(con: Con) -> dict:
         con.begin()
         as_of = con.execute("SELECT max(date) FROM daily_bars").fetchone()[0]
         indices = _indices(con, as_of)
+        mood = mood_block(con, as_of)
         rows = con.execute(
             """
             WITH factors AS (
@@ -107,4 +109,5 @@ def market_overview(con: Con) -> dict:
             "unchanged": len(moves) - len(gainers) - len(losers),
         },
         "highs_lows_52w": highs_lows,
+        "mood": mood,
     }

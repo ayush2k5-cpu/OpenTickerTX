@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 import duckdb
 
 from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
+from opentickertx.mood import write_mood
 from opentickertx.source import Bar, CorporateAction, MarketSource
 from opentickertx.store import read_bars, replace_corporate_actions
 
@@ -134,6 +135,7 @@ class Refresher:
         try:
             rows, errors = self._refresh(cur)
             self._write_metrics(cur)
+            write_mood(cur)
             status = "failed" if errors else "success"
             error = (
                 f"{len(errors)} of {self._progress['total']} steps failed; first: {errors[0]}"
