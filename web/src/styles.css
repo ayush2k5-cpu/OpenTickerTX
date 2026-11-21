@@ -257,6 +257,118 @@ body {
   cursor: default;
 }
 
+.screener-presets,
+.screener-saved-section {
+  margin-bottom: 1.25rem;
+}
+
+.preset-chips,
+.saved-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.saved-chips {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.saved-chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  padding: 0.15rem 0.5rem 0.15rem 0.25rem;
+}
+
+.saved-chip-item .preset-chip {
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0.4rem;
+}
+
+.action-icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0.1rem 0.25rem;
+  line-height: 1;
+  border-radius: 0.25rem;
+}
+
+.action-icon-btn:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.preset-label,
+.saved-label {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  margin-right: 0.25rem;
+}
+
+.preset-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  color: var(--text);
+  padding: 0.35rem 0.85rem;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.preset-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.preset-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.saved-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.save-form,
+.rename-inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.save-form input,
+.rename-inline-form input {
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: var(--fs-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  color: var(--text);
+}
+
+.btn-xs {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+}
+
 .screener-layout {
   display: grid;
   grid-template-columns: minmax(16rem, 22rem) 1fr;

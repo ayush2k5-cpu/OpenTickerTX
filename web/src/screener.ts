@@ -32,6 +32,18 @@ export type ScreenDefinition = {
   limit: number;
 };
 
+export type Preset = {
+  name: string;
+  description: string;
+  definition: ScreenDefinition;
+};
+
+export type SavedScreen = {
+  id: number;
+  name: string;
+  definition: ScreenDefinition;
+};
+
 export function addDraft(drafts: Draft[], field: ScreenField): Draft[] {
   const id = drafts.reduce((max, d) => Math.max(max, d.id), 0) + 1;
   return [...drafts, { id, field: field.id, op: opsFor(field)[0], value: "", valueTo: "" }];
@@ -66,6 +78,16 @@ export function toDefinition(drafts: Draft[], sort: Sort | null, limit = 100): S
   return { universe: "all", conditions, sort, limit };
 }
 
+export function definitionToDrafts(definition: ScreenDefinition): Draft[] {
+  return definition.conditions.map((c, idx) => ({
+    id: idx + 1,
+    field: c.field,
+    op: c.op,
+    value: c.value !== undefined && c.value !== null ? String(c.value) : "",
+    valueTo: c.value_to !== undefined && c.value_to !== null ? String(c.value_to) : "",
+  }));
+}
+
 export function nextSort(current: Sort | null, field: string): Sort {
   return { field, ascending: current?.field !== field || !current.ascending };
 }
@@ -91,4 +113,52 @@ export async function loadFields(signal: AbortSignal): Promise<ScreenField[]> {
   const response = await fetch("/api/screener/fields", { signal });
   if (!response.ok) throw new Error("Screener fields request failed");
   return response.json();
+}
+
+export async function loadPresets(signal?: AbortSignal): Promise<Preset[]> {
+  const response = await fetch("/api/presets", { signal });
+  if (!response.ok) throw new Error("Failed to load presets");
+  return response.json();
+}
+
+export async function loadSavedScreens(signal?: AbortSignal): Promise<SavedScreen[]> {
+  const response = await fetch("/api/screens", { signal });
+  if (!response.ok) throw new Error("Failed to load saved screens");
+  return response.json();
+}
+
+export async function createSavedScreen(name: string, definition: ScreenDefinition): Promise<SavedScreen> {
+  const response = await fetch("/api/screens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, definition }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.detail || "Failed to save screen");
+  }
+  return response.json();
+}
+
+export async function renameSavedScreen(id: number, name: string): Promise<SavedScreen> {
+  const response = await fetch(`/api/screens/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.detail || "Failed to rename screen");
+  }
+  return response.json();
+}
+
+export async function deleteSavedScreen(id: number): Promise<void> {
+  const response = await fetch(`/api/screens/${id}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.detail || "Failed to delete screen");
+  }
 }

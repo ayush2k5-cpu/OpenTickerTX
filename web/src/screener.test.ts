@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   addDraft,
+  definitionToDrafts,
   nextSort,
   removeDraft,
   toDefinition,
   updateDraft,
   type Draft,
+  type ScreenDefinition,
   type ScreenField,
 } from "./screener";
 
@@ -58,5 +60,27 @@ describe("filter builder", () => {
     const second = nextSort(first, "rsi_14");
     expect(second.ascending).toBe(false);
     expect(nextSort(second, "last_close")).toEqual({ field: "last_close", ascending: true });
+  });
+
+  it("converts a screen definition back into editable drafts", () => {
+    const definition: ScreenDefinition = {
+      universe: "all",
+      conditions: [
+        { field: "return_3m", op: "gt", value: 20 },
+        { field: "rsi_14", op: "between", value: 30, value_to: 70 },
+        { field: "golden_cross", op: "is_true" },
+      ],
+      sort: null,
+      limit: 100,
+    };
+
+    const drafts = definitionToDrafts(definition);
+    expect(drafts).toEqual([
+      { id: 1, field: "return_3m", op: "gt", value: "20", valueTo: "" },
+      { id: 2, field: "rsi_14", op: "between", value: "30", valueTo: "70" },
+      { id: 3, field: "golden_cross", op: "is_true", value: "", valueTo: "" },
+    ]);
+
+    expect(toDefinition(drafts, null).conditions).toEqual(definition.conditions);
   });
 });

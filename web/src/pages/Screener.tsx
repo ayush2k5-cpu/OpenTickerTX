@@ -3,15 +3,23 @@ import { Link, useNavigate } from "react-router";
 import {
   OP_LABELS,
   addDraft,
+  createSavedScreen,
+  definitionToDrafts,
+  deleteSavedScreen,
   loadFields,
+  loadPresets,
+  loadSavedScreens,
   nextSort,
   opsFor,
   removeDraft,
+  renameSavedScreen,
   runScreen,
   toDefinition,
   updateDraft,
   type Draft,
   type Op,
+  type Preset,
+  type SavedScreen,
   type ScreenField,
   type ScreenResult,
   type Sort,
@@ -42,6 +50,15 @@ export default function Screener() {
   const [watched, setWatched] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState<string | null>(null);
 
+  // Presets and saved screens state
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [savedScreens, setSavedScreens] = useState<SavedScreen[]>([]);
+  const [saveName, setSaveName] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [editingScreenId, setEditingScreenId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [activeScreenName, setActiveScreenName] = useState<string | null>(null);
+
   const byId = useMemo(() => new Map(fields.map((f) => [f.id, f])), [fields]);
 
   useEffect(() => {
@@ -51,6 +68,12 @@ export default function Screener() {
       .catch(() => !controller.signal.aborted && setError("Screener is unavailable."));
     loadWatchlist(controller.signal)
       .then((rows) => setWatched(new Set(rows.map((r) => r.symbol))))
+      .catch(() => undefined);
+    loadPresets(controller.signal)
+      .then(setPresets)
+      .catch(() => undefined);
+    loadSavedScreens(controller.signal)
+      .then(setSavedScreens)
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
@@ -85,6 +108,71 @@ export default function Screener() {
     }
   }
 
+  function handleLoadPreset(preset: Preset) {
+    setDrafts(definitionToDrafts(preset.definition));
+    setSort(preset.definition.sort || null);
+    setActiveScreenName(preset.name);
+  }
+
+  function handleLoadSavedScreen(saved: SavedScreen) {
+    setDrafts(definitionToDrafts(saved.definition));
+    setSort(saved.definition.sort || null);
+    setActiveScreenName(saved.name);
+  }
+
+  async function handleSaveScreen(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = saveName.trim();
+    if (!trimmed) {
+      setError("Screen name cannot be empty.");
+      return;
+    }
+    const definition = toDefinition(drafts, sort);
+    try {
+      const saved = await createSavedScreen(trimmed, definition);
+      setSavedScreens((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
+      setSaveName("");
+      setIsSaving(false);
+      setActiveScreenName(saved.name);
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save screen.");
+    }
+  }
+
+  async function handleRenameScreen(id: number) {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setError("Screen name cannot be empty.");
+      return;
+    }
+    try {
+      const updated = await renameSavedScreen(id, trimmed);
+      setSavedScreens((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      if (activeScreenName === savedScreens.find((s) => s.id === id)?.name) {
+        setActiveScreenName(updated.name);
+      }
+      setEditingScreenId(null);
+      setRenameValue("");
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to rename screen.");
+    }
+  }
+
+  async function handleDeleteScreen(id: number, name: string) {
+    try {
+      await deleteSavedScreen(id);
+      setSavedScreens((prev) => prev.filter((s) => s.id !== id));
+      if (activeScreenName === name) {
+        setActiveScreenName(null);
+      }
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to delete screen.");
+    }
+  }
+
   const columns = [
     { id: "symbol", label: "Symbol" },
     { id: "name", label: "Company" },
@@ -95,7 +183,130 @@ export default function Screener() {
     <section className="screener-page">
       <h1>Screener</h1>
       <p className="muted">All NSE equities. Every filter below must match.</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="error-message">{error}</p>}
+
+      <section className="screener-presets" aria-label="Preset screens">
+        <div className="preset-chips">
+          <span className="preset-label">Presets:</span>
+          {presets.map((preset) => (
+            <button
+              key={preset.name}
+              type="button"
+              className={`preset-chip ${activeScreenName === preset.name ? "active" : ""}`}
+              title={preset.description}
+              onClick={() => handleLoadPreset(preset)}
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="screener-saved-section" aria-label="Saved screens">
+        <div className="saved-controls">
+          {!isSaving ? (
+            <button
+              type="button"
+              className="watchlist-button save-screen-btn"
+              onClick={() => setIsSaving(true)}
+            >
+              Save screen
+            </button>
+          ) : (
+            <form onSubmit={handleSaveScreen} className="save-form">
+              <input
+                type="text"
+                placeholder="Screen name"
+                aria-label="Screen name"
+                value={saveName}
+                onChange={(e) => setSaveName(e.target.value)}
+                autoFocus
+              />
+              <button type="submit" className="watchlist-button">
+                Save
+              </button>
+              <button
+                type="button"
+                className="watchlist-button"
+                onClick={() => {
+                  setIsSaving(false);
+                  setSaveName("");
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          {savedScreens.length > 0 && (
+            <div className="saved-screens-list" aria-label="Your saved screens">
+              <span className="saved-label">Saved screens:</span>
+              <ul className="saved-chips">
+                {savedScreens.map((s) => (
+                  <li key={s.id} className="saved-chip-item">
+                    {editingScreenId === s.id ? (
+                      <span className="rename-inline-form">
+                        <input
+                          type="text"
+                          aria-label={`Rename ${s.name}`}
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          className="watchlist-button btn-xs"
+                          onClick={() => handleRenameScreen(s.id)}
+                        >
+                          OK
+                        </button>
+                        <button
+                          type="button"
+                          className="watchlist-button btn-xs"
+                          onClick={() => setEditingScreenId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={`preset-chip ${activeScreenName === s.name ? "active" : ""}`}
+                          onClick={() => handleLoadSavedScreen(s)}
+                        >
+                          {s.name}
+                        </button>
+                        <button
+                          type="button"
+                          className="action-icon-btn"
+                          aria-label={`Rename ${s.name}`}
+                          title="Rename"
+                          onClick={() => {
+                            setEditingScreenId(s.id);
+                            setRenameValue(s.name);
+                          }}
+                        >
+                          ✎
+                        </button>
+                        <button
+                          type="button"
+                          className="action-icon-btn"
+                          aria-label={`Delete ${s.name}`}
+                          title="Delete"
+                          onClick={() => handleDeleteScreen(s.id, s.name)}
+                        >
+                          ✕
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </section>
 
       <div className="screener-layout">
         <aside className="screener-picker" aria-label="Filter picker">
@@ -110,7 +321,10 @@ export default function Screener() {
                       <button
                         className="watchlist-button"
                         type="button"
-                        onClick={() => setDrafts((prev) => addDraft(prev, f))}
+                        onClick={() => {
+                          setActiveScreenName(null);
+                          setDrafts((prev) => addDraft(prev, f));
+                        }}
                       >
                         + {f.label}
                       </button>
@@ -134,7 +348,10 @@ export default function Screener() {
                   <select
                     aria-label={`Operator for ${field.label}`}
                     value={d.op}
-                    onChange={(e) => setDrafts((prev) => updateDraft(prev, d.id, { op: e.target.value as Op }))}
+                    onChange={(e) => {
+                      setActiveScreenName(null);
+                      setDrafts((prev) => updateDraft(prev, d.id, { op: e.target.value as Op }));
+                    }}
                   >
                     {opsFor(field).map((op) => (
                       <option key={op} value={op}>
@@ -147,7 +364,10 @@ export default function Screener() {
                       type="number"
                       aria-label={`${field.label} value`}
                       value={d.value}
-                      onChange={(e) => setDrafts((prev) => updateDraft(prev, d.id, { value: e.target.value }))}
+                      onChange={(e) => {
+                        setActiveScreenName(null);
+                        setDrafts((prev) => updateDraft(prev, d.id, { value: e.target.value }));
+                      }}
                     />
                   )}
                   {d.op === "between" && (
@@ -157,7 +377,10 @@ export default function Screener() {
                         type="number"
                         aria-label={`${field.label} upper value`}
                         value={d.valueTo}
-                        onChange={(e) => setDrafts((prev) => updateDraft(prev, d.id, { valueTo: e.target.value }))}
+                        onChange={(e) => {
+                          setActiveScreenName(null);
+                          setDrafts((prev) => updateDraft(prev, d.id, { valueTo: e.target.value }));
+                        }}
                       />
                     </>
                   )}
@@ -166,7 +389,10 @@ export default function Screener() {
                     className="watchlist-button"
                     type="button"
                     aria-label={`Remove ${field.label} filter`}
-                    onClick={() => setDrafts((prev) => removeDraft(prev, d.id))}
+                    onClick={() => {
+                      setActiveScreenName(null);
+                      setDrafts((prev) => removeDraft(prev, d.id));
+                    }}
                   >
                     Remove
                   </button>
