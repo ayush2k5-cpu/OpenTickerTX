@@ -37,6 +37,7 @@ export default function App() {
   }, [running]);
 
   const notice = refreshNotice(refresh);
+  const marketRevision = [health?.data_as_of, refresh?.last_success, refresh?.last_error].join("|");
 
   return (
     <div className="shell">
@@ -60,7 +61,7 @@ export default function App() {
       <main className="content">
         <Routes>
           {PAGES.map(({ path, component: Page }) => (
-            <Route key={path} path={path} element={<Page />} />
+            <Route key={path} path={path} element={<Page key={path === "/" ? marketRevision : path} />} />
           ))}
         </Routes>
       </main>
