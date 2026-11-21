@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
+import { QuoteLabel, type DisplayPrice } from "../QuoteLabel";
 import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
 import StockChart, { type Bar } from "./StockChart";
 
@@ -28,6 +29,7 @@ const changePercent = new Intl.NumberFormat("en-IN", {
 });
 
 type Detail = {
+  quote: DisplayPrice;
   stats: Record<string, number | null>;
   returns: Record<string, number | null>;
   signals: string[];
@@ -111,7 +113,7 @@ function WatchlistToggle({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadWatchlist(controller.signal)
+    loadWatchlist(controller.signal, false)
       .then((rows) => {
         if (!controller.signal.aborted) setWatched(rows.some((row) => row.symbol === symbol));
       })
@@ -188,11 +190,9 @@ function StockDetails({ symbol }: { symbol: string }) {
     return () => controller.abort();
   }, [range, symbol]);
 
-  const latest = stock?.bars.at(-1);
-  const close = latest?.close;
-  const previous = latest?.prev_close;
-  const change = close != null && previous != null ? close - previous : null;
-  const percent = change != null && previous ? change / previous : null;
+  const quote = detail?.quote;
+  const change = quote?.change;
+  const percent = quote?.change_pct;
 
   function selectRange(option: Range) {
     if (range === option) return;
@@ -207,17 +207,17 @@ function StockDetails({ symbol }: { symbol: string }) {
         <h1>{stock?.name || stock?.symbol || symbol}</h1>
         {stock?.name && stock.name !== stock.symbol && <span className="muted">{stock.symbol}</span>}
         {stock && <WatchlistToggle symbol={stock.symbol} />}
-        {stock && (
+        {quote && (
           <dl className="stock-prices">
             <div>
-              <dt>Last close</dt>
-              <dd>{close == null ? "—" : currency.format(close)}</dd>
+              <dt><QuoteLabel quote={quote} /></dt>
+              <dd>{quote.price == null ? "—" : currency.format(quote.price)}</dd>
             </div>
             <div>
               <dt>Day change</dt>
               <dd className={change ? (change > 0 ? "stock-up" : "stock-down") : undefined}>
                 {change == null ? "—" : changeAmount.format(change)}
-                {percent != null && ` (${changePercent.format(percent)})`}
+                {percent != null && ` (${changePercent.format(percent / 100)})`}
               </dd>
             </div>
           </dl>

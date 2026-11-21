@@ -60,6 +60,10 @@ class Refresher:
         self._lock = threading.Lock()
         self._progress = {"kind": None, "done": 0, "total": 0, "errors": 0}
 
+    @property
+    def source(self) -> MarketSource:
+        return self._source
+
     def run(self) -> bool:
         """Blocking run for the CLI. True when every step succeeded."""
         if not self._lock.acquire(blocking=False):

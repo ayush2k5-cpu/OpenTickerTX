@@ -2,13 +2,14 @@
 
 import asyncio
 import json
+import logging
 import math
 import string
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 
-from opentickertx.source import Bar, CorporateAction, Instrument
+from opentickertx.source import IST, Bar, CorporateAction, Instrument, Quote
 
 EOD_URL = "https://mcp.nseindia.in/bhavcopy/cm/mcp"
 LIVE_URL = "https://mcp.nseindia.in/cmmkt/mcp"
@@ -22,6 +23,7 @@ PREFIX_CHARS = string.ascii_uppercase + string.digits + "&-"
 MAX_PREFIX_LEN = 4
 
 Caller = Callable[[str, str, dict], dict]
+logger = logging.getLogger(__name__)
 
 
 class NseError(Exception):
@@ -163,6 +165,26 @@ class NseMcpSource:
                 for q in data.get("quotes", [])
             ]
         return bars
+
+    def fetch_quotes(self, symbols: list[str]) -> list[Quote]:
+        quotes = []
+        for symbol in dict.fromkeys(symbols):
+            try:
+                data = self._call(LIVE_URL, "cm_get_stock_quote", {"symbol": symbol})
+                stock = data["stock"]
+                if stock["symbol"] != symbol:
+                    continue
+                price = float(stock["lastTradedPrice"])
+                change = float(stock["change"])
+                timestamp = datetime.fromisoformat(stock["latestTimestamp"])
+            except (NseError, KeyError, TypeError, ValueError) as exc:
+                logger.debug("Quote unavailable for %s: %s", symbol, exc)
+                continue
+            if price > 0 and math.isfinite(price) and math.isfinite(change):
+                if timestamp.tzinfo is None:
+                    timestamp = timestamp.replace(tzinfo=IST)
+                quotes.append(Quote(symbol, price, change, timestamp))
+        return quotes
 
     def fetch_corporate_actions(self, symbol: str, start: date, end: date) -> list[CorporateAction]:
         data = self._call(

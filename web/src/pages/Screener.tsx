@@ -66,7 +66,7 @@ export default function Screener() {
     loadFields(controller.signal)
       .then(setFields)
       .catch(() => !controller.signal.aborted && setError("Screener is unavailable."));
-    loadWatchlist(controller.signal)
+    loadWatchlist(controller.signal, false)
       .then((rows) => setWatched(new Set(rows.map((r) => r.symbol))))
       .catch(() => undefined);
     loadPresets(controller.signal)

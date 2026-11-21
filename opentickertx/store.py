@@ -138,6 +138,9 @@ MIGRATIONS: list[str] = [
     DROP TABLE corporate_actions;
     ALTER TABLE corporate_actions_v2 RENAME TO corporate_actions;
     """,
+    """
+    ALTER TABLE quotes_cache ADD COLUMN fetched_at TIMESTAMP;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -1,7 +1,11 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from opentickertx.api import create_app
+from opentickertx.fake_source import FakeMarketSource
+from opentickertx.refresh import Refresher
 from opentickertx.store import open_store
 
 
@@ -46,7 +50,8 @@ def test_watchlist_order_survives_restart(client, seed, con, tmp_path):
 
     con.close()
     with open_store(tmp_path / "data" / "test.duckdb") as reopened:
-        with TestClient(create_app(reopened)) as restarted:
+        source = FakeMarketSource(Path(__file__).parent / "fixtures")
+        with TestClient(create_app(reopened, refresher=Refresher(reopened, source))) as restarted:
             assert watched_symbols(restarted) == order
 
 
@@ -77,6 +82,13 @@ def test_watchlist_returns_latest_metrics_and_keeps_rows_without_metrics(client,
         "last_close": 110,
         "day_change_pct": -1.25,
         "position_52w_pct": 25,
+        "quote": {
+            "label": "close",
+            "price": 110,
+            "change": pytest.approx(-1.392405),
+            "change_pct": -1.25,
+            "quote_time": None,
+        },
     }
     assert [row["position_52w_pct"] for row in rows] == [25, 0, 100, None, None]
     assert rows[-1]["last_close"] is None
