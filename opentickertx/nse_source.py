@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import string
+import threading
 import time
 from collections.abc import Callable
 from datetime import date, datetime
@@ -30,29 +31,113 @@ class NseError(Exception):
     """The source answered, but with an error."""
 
 
-async def _call_tool(url: str, tool: str, args: dict) -> dict:
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamable_http_client
+class _DropSessionTermination(logging.Filter):
+    """The server answers 501 when a session is closed; it is harmless, so it is not logged."""
 
-    async with streamable_http_client(url) as streams:
-        async with ClientSession(streams[0], streams[1]) as session:
-            await session.initialize()
-            res = await session.call_tool(tool, args)
-    texts = [c.text for c in res.content if getattr(c, "type", "") == "text"]
-    try:
-        return json.loads(texts[0])
-    except (IndexError, ValueError) as e:
-        raise NseError(f"{tool}: reply was not JSON") from e
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "Session termination failed" not in record.getMessage()
+
+
+logging.getLogger("mcp.client.streamable_http").addFilter(_DropSessionTermination())
+
+
+class _McpSession:
+    """One MCP connection kept open on its own event loop and used by a single worker thread.
+
+    The connection lives inside one long-running task so it is opened and closed by the same task.
+    """
+
+    def __init__(self, url: str):
+        self._url = url
+        self._loop = asyncio.new_event_loop()
+        self._queue: asyncio.Queue | None = None
+        self._task: asyncio.Task | None = None
+
+    def call(self, tool: str, args: dict) -> dict:
+        try:
+            res = self._loop.run_until_complete(self._call(tool, args))
+        except Exception:
+            self.close()
+            raise
+        texts = [c.text for c in res.content if getattr(c, "type", "") == "text"]
+        try:
+            return json.loads(texts[0])
+        except (IndexError, ValueError) as e:
+            raise NseError(f"{tool}: reply was not JSON") from e
+
+    def close(self) -> None:
+        task, self._task = self._task, None
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            self._loop.run_until_complete(asyncio.gather(task, return_exceptions=True))
+        except Exception as e:
+            logger.debug("MCP session close failed: %s", e)
+
+    async def _call(self, tool: str, args: dict):
+        if self._task is None or self._task.done():
+            self._queue = asyncio.Queue()
+            ready = self._loop.create_future()
+            self._task = self._loop.create_task(self._serve(self._queue, ready))
+            await asyncio.wait_for(ready, TIMEOUT_SECONDS)
+        reply = self._loop.create_future()
+        await self._queue.put((tool, args, reply))
+        return await asyncio.wait_for(reply, TIMEOUT_SECONDS)
+
+    async def _serve(self, queue: asyncio.Queue, ready: asyncio.Future) -> None:
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+
+        current = None
+        try:
+            async with streamable_http_client(self._url) as streams:
+                async with ClientSession(streams[0], streams[1]) as session:
+                    await session.initialize()
+                    ready.set_result(None)
+                    while True:
+                        tool, args, current = await queue.get()
+                        try:
+                            current.set_result(await session.call_tool(tool, args))
+                        except Exception as e:
+                            current.set_exception(e)
+                        current = None
+        except Exception as e:
+            failure = ConnectionError(f"MCP session lost: {type(e).__name__}: {e}")
+            for waiting in (ready, current):
+                if waiting is not None and not waiting.done():
+                    waiting.set_exception(failure)
+
+
+_local = threading.local()
+_sessions: list[_McpSession] = []
+_sessions_lock = threading.Lock()
 
 
 def mcp_caller(url: str, tool: str, args: dict) -> dict:
-    return asyncio.run(asyncio.wait_for(_call_tool(url, tool, args), TIMEOUT_SECONDS))
+    sessions = _local.__dict__.setdefault("sessions", {})
+    if url not in sessions:
+        sessions[url] = _McpSession(url)
+        with _sessions_lock:
+            _sessions.append(sessions[url])
+    return sessions[url].call(tool, args)
+
+
+def close_sessions() -> None:
+    """Close every open session; call once the worker threads are idle or gone."""
+    with _sessions_lock:
+        opened, _sessions[:] = list(_sessions), []
+    for session in opened:
+        session.close()
 
 
 class NseMcpSource:
     def __init__(self, caller: Caller = mcp_caller, sleep: Callable[[float], None] = time.sleep):
         self._caller = caller
         self._sleep = sleep
+
+    def close(self) -> None:
+        close_sessions()
 
     def _call(self, url: str, tool: str, args: dict) -> dict:
         """One tool call. Transient failures retry with backoff; a JSON `error` key is final."""

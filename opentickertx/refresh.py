@@ -6,9 +6,11 @@ start; symbols with bars take the latest day in bulk, and a history call only wh
 trading day is missing.
 """
 
+import logging
 import threading
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timedelta
 
 import duckdb
@@ -21,6 +23,12 @@ from opentickertx.store import read_bars, replace_corporate_actions
 SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
 BULK_SIZE = 50
+ATTEMPTS = 3
+BACKOFF_SECONDS = 1.0
+PROGRESS_SECONDS = 30
+ABORT_MIN_STEPS = 50
+ABORT_FAILURE_RATIO = 0.10
+logger = logging.getLogger(__name__)
 INDEX_NAMES = [
     "Nifty 50",
     "Nifty Next 50",
@@ -51,14 +59,21 @@ class Refresher:
         years: int = 1,
         workers: int = 4,
         today: Callable[[], date] = date.today,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self._con = con
         self._source = source
         self._years = max(1, min(years, MAX_YEARS))
         self._workers = max(1, workers)
         self._today = today
+        self._sleep = sleep
         self._lock = threading.Lock()
-        self._progress = {"kind": None, "done": 0, "total": 0, "errors": 0}
+        self._aborted = False
+        self._progress = self._new_progress(None)
+
+    @staticmethod
+    def _new_progress(kind: str | None) -> dict:
+        return {"kind": kind, "done": 0, "total": 0, "errors": 0, "retried": 0}
 
     @property
     def source(self) -> MarketSource:
@@ -113,6 +128,12 @@ class Refresher:
             "done": p["done"] if running else 0,
             "remaining": max(p["total"] - p["done"], 0) if running else 0,
             "errors": p["errors"] if running else 0,
+            "total": p["total"] if running else 0,
+            "retried": p["retried"] if running else 0,
+            "failure_percent": round(100 * p["errors"] / p["done"], 1)
+            if running and p["done"]
+            else 0.0,
+            "progress": self.progress_line() if running else None,
             "last_success": last_success.isoformat() if last_success else None,
             "last_error": last[1] if last and last[0] == "failed" else None,
         }
@@ -129,7 +150,8 @@ class Refresher:
             " WHERE NOT i.is_index"
         ).fetchone()[0]
         kind = "update" if has_bars else "backfill"
-        self._progress = {"kind": kind, "done": 0, "total": 0, "errors": 0}
+        self._progress = self._new_progress(kind)
+        self._aborted = False
         run_id = cur.execute(
             "INSERT INTO refresh_runs (started, kind, status, rows) VALUES (?, ?, 'running', 0)"
             " RETURNING id",
@@ -138,14 +160,19 @@ class Refresher:
         rows = 0
         try:
             rows, errors = self._refresh(cur)
-            self._write_metrics(cur)
-            write_mood(cur)
+            if not self._aborted:
+                self._write_metrics(cur)
+                write_mood(cur)
             status = "failed" if errors else "success"
-            error = (
-                f"{len(errors)} of {self._progress['total']} steps failed; first: {errors[0]}"
-                if errors
-                else None
-            )
+            error = None
+            if errors:
+                p = self._progress
+                first = "; ".join(errors[:3])
+                error = (
+                    f"{len(errors)} of {p['done']} steps failed"
+                    f"{', run stopped early (too many failures)' if self._aborted else ''}"
+                    f"; first errors: {first}"
+                )
         except Exception as e:
             status, error = "failed", f"{type(e).__name__}: {e}"
         cur.execute(
@@ -169,7 +196,7 @@ class Refresher:
                 "SELECT symbol FROM instruments WHERE NOT is_index AND active ORDER BY symbol"
             ).fetchall()
         ]
-        state = {"rows": 0, "errors": []}
+        state = {"rows": 0, "errors": [], "failed": []}
 
         def write(
             bars: list[Bar],
@@ -257,20 +284,78 @@ class Refresher:
             if start <= today:
                 items.append(index_history(name, start))
 
+        p = self._progress
+        pending: dict = {}
+        last_report = time.monotonic()
         with ThreadPoolExecutor(max_workers=self._workers) as pool:
-            while items:
-                self._progress["total"] += len(items)
-                futures = {pool.submit(fetch): (label, apply) for label, fetch, apply in items}
+            while items or pending:
+                p["total"] += len(items)
+                for label, fetch, apply in items:
+                    pending[pool.submit(self._attempt, fetch)] = (label, apply)
                 items = []
-                for f in as_completed(futures):
-                    label, apply = futures[f]
+                finished, _ = wait(pending, timeout=PROGRESS_SECONDS, return_when=FIRST_COMPLETED)
+                for f in finished:
+                    label, apply = pending.pop(f)
                     try:
-                        items += apply(f.result()) or []
+                        result, attempts = f.result()
+                        items += apply(result) or []
+                        if attempts > 1:
+                            p["retried"] += 1
                     except Exception as e:
                         state["errors"].append(f"{label}: {e}")
-                        self._progress["errors"] += 1
-                    self._progress["done"] += 1
+                        p["errors"] += 1
+                        state["failed"].append(label)
+                    p["done"] += 1
+                    if (
+                        p["done"] >= ABORT_MIN_STEPS
+                        and p["errors"] > p["done"] * ABORT_FAILURE_RATIO
+                    ):
+                        self._aborted = True
+                        break
+                if self._aborted:
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    break
+                if time.monotonic() - last_report >= PROGRESS_SECONDS:
+                    self._report()
+                    last_report = time.monotonic()
+        close = getattr(self._source, "close", None)
+        if close:
+            close()
+        self._report()
+        self._summarize(state["failed"])
         return state["rows"], state["errors"]
+
+    def _attempt(self, fetch: Callable[[], object]) -> tuple[object, int]:
+        """Run one fetch, retrying with a short backoff; returns the result and attempts used."""
+        for attempt in range(1, ATTEMPTS + 1):
+            try:
+                return fetch(), attempt
+            except Exception:
+                if attempt == ATTEMPTS:
+                    raise
+                self._sleep(BACKOFF_SECONDS * attempt)
+        raise AssertionError("unreachable")
+
+    def progress_line(self) -> str:
+        p = self._progress
+        pct = 100 * p["errors"] / p["done"] if p["done"] else 0.0
+        return (
+            f"{p['kind']}: {p['done']} of {p['total']} steps done, "
+            f"{p['errors']} failed ({pct:.1f}%), {p['retried']} retried"
+        )
+
+    def _report(self) -> None:
+        line = self.progress_line()
+        logger.info(line)
+        print(line, flush=True)
+
+    def _summarize(self, failed: list[str]) -> None:
+        p = self._progress
+        ok = p["done"] - p["errors"] - p["retried"]
+        names = ", ".join(failed) if failed else "none"
+        line = f"summary: {ok} ok, {p['retried']} retried, {p['errors']} failed. Failed: {names}"
+        logger.info(line)
+        print(line, flush=True)
 
     def _write_metrics(self, cur) -> None:
         """Rebuild metrics_latest from adjusted bars: one row per equity that has bars."""
