@@ -1,7 +1,4 @@
-import json
-from dataclasses import asdict
-from typing import Any
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from opentickertx.screener import ScreenDefinition
 

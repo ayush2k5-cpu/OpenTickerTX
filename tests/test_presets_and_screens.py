@@ -1,6 +1,4 @@
 import pytest
-from opentickertx.presets import PRESETS
-from opentickertx.screener import run_screen
 
 
 @pytest.fixture

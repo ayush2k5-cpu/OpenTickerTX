@@ -1,13 +1,11 @@
-import json
 from threading import Lock
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from opentickertx.presets import PRESETS
 from opentickertx.routes.deps import Con
-from opentickertx.screener import ScreenDefinition, ScreenError
+from opentickertx.screener import ScreenDefinition
 
 presets_router = APIRouter(prefix="/api/presets")
 screens_router = APIRouter(prefix="/api/screens")
