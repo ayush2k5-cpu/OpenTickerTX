@@ -8,6 +8,7 @@ import {
   deleteSavedScreen,
   loadFields,
   loadPresets,
+  loadUniverses,
   loadSavedScreens,
   nextSort,
   opsFor,
@@ -20,6 +21,8 @@ import {
   type Op,
   type Preset,
   type SavedScreen,
+  type Universe,
+  type UniverseId,
   type ScreenField,
   type ScreenResult,
   type Sort,
@@ -45,6 +48,8 @@ export default function Screener() {
   const [fields, setFields] = useState<ScreenField[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sort, setSort] = useState<Sort | null>(null);
+  const [universe, setUniverse] = useState<UniverseId>("all");
+  const [universes, setUniverses] = useState<Universe[]>([]);
   const [result, setResult] = useState<ScreenResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watched, setWatched] = useState<Set<string>>(new Set());
@@ -69,6 +74,9 @@ export default function Screener() {
     loadWatchlist(controller.signal, false)
       .then((rows) => setWatched(new Set(rows.map((r) => r.symbol))))
       .catch(() => undefined);
+    loadUniverses(controller.signal)
+      .then(setUniverses)
+      .catch(() => undefined);
     loadPresets(controller.signal)
       .then(setPresets)
       .catch(() => undefined);
@@ -83,7 +91,7 @@ export default function Screener() {
     if (fields.length === 0) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      runScreen(toDefinition(drafts, sort), controller.signal)
+      runScreen(toDefinition(drafts, sort, 100, universe), controller.signal)
         .then((r) => {
           setResult(r);
           setError(null);
@@ -94,7 +102,7 @@ export default function Screener() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [fields, drafts, sort]);
+  }, [fields, drafts, sort, universe]);
 
   async function watch(symbol: string) {
     setAdding(symbol);
@@ -110,12 +118,14 @@ export default function Screener() {
 
   function handleLoadPreset(preset: Preset) {
     setDrafts(definitionToDrafts(preset.definition));
+    setUniverse(preset.definition.universe);
     setSort(preset.definition.sort || null);
     setActiveScreenName(preset.name);
   }
 
   function handleLoadSavedScreen(saved: SavedScreen) {
     setDrafts(definitionToDrafts(saved.definition));
+    setUniverse(saved.definition.universe);
     setSort(saved.definition.sort || null);
     setActiveScreenName(saved.name);
   }
@@ -127,7 +137,7 @@ export default function Screener() {
       setError("Screen name cannot be empty.");
       return;
     }
-    const definition = toDefinition(drafts, sort);
+    const definition = toDefinition(drafts, sort, 100, universe);
     try {
       const saved = await createSavedScreen(trimmed, definition);
       setSavedScreens((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
@@ -182,7 +192,24 @@ export default function Screener() {
   return (
     <section className="screener-page">
       <h1>Screener</h1>
-      <p className="muted">All NSE equities. Every filter below must match.</p>
+      <p className="muted">Every filter below must match.</p>
+      <label className="universe-picker">
+        Screen within{" "}
+        <select value={universe} onChange={(e) => setUniverse(e.target.value as UniverseId)}>
+          {universes.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.label} ({u.count})
+            </option>
+          ))}
+        </select>
+      </label>
+      {universes.find((u) => u.id === universe)?.count === 0 && universe !== "all" && (
+        <p className="muted">
+          {universe === "watchlist"
+            ? "Your watchlist is empty. Add stocks from the results or a stock page."
+            : "Index members are not loaded yet. They load on start and on update."}
+        </p>
+      )}
       {error && <p role="alert" className="error-message">{error}</p>}
 
       <section className="screener-presets" aria-label="Preset screens">

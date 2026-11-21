@@ -54,6 +54,11 @@ describe("filter builder", () => {
     expect(toDefinition([{ ...base, op: "between", value: "40" }], null).conditions).toEqual([]);
   });
 
+  it("carries the chosen universe into the definition", () => {
+    expect(toDefinition([], null).universe).toBe("all");
+    expect(toDefinition([], null, 100, "nifty50").universe).toBe("nifty50");
+  });
+
   it("toggles sort direction on repeat clicks and resets on a new field", () => {
     const first = nextSort(null, "rsi_14");
     expect(first).toEqual({ field: "rsi_14", ascending: true });

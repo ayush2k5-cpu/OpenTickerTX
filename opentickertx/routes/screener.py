@@ -3,7 +3,13 @@ from dataclasses import asdict
 from fastapi import APIRouter, HTTPException
 
 from opentickertx.routes.deps import Con
-from opentickertx.screener import FIELDS, ScreenDefinition, ScreenError, run_screen
+from opentickertx.screener import (
+    FIELDS,
+    ScreenDefinition,
+    ScreenError,
+    list_universes,
+    run_screen,
+)
 
 router = APIRouter(prefix="/api/screener")
 
@@ -11,6 +17,11 @@ router = APIRouter(prefix="/api/screener")
 @router.get("/fields")
 def screener_fields() -> list[dict]:
     return [asdict(f) for f in FIELDS]
+
+
+@router.get("/universes")
+def screener_universes(con: Con) -> list[dict]:
+    return list_universes(con)
 
 
 @router.post("/run")

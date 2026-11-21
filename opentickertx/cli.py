@@ -13,6 +13,7 @@ from opentickertx.config import Config, load_config
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.refresh import Refresher
 from opentickertx.store import open_store
+from opentickertx.universes import refresh_universes
 
 HOST = "127.0.0.1"
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -39,6 +40,15 @@ def make_refresher(config: Config, con) -> Refresher:
     return Refresher(con, NseMcpSource(), config.backfill_years, config.workers)
 
 
+def load_universes(con) -> None:
+    """Index members and company names; a failure keeps the old data and never stops the app."""
+    try:
+        counts = refresh_universes(con)
+        print("Index members loaded: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    except Exception as e:
+        print(f"Could not load index members ({e}). The 'all' and watchlist universes still work.")
+
+
 def start(port: int, open_browser: bool) -> None:
     config = load_config()
     dist = ensure_ui_built()
@@ -47,6 +57,8 @@ def start(port: int, open_browser: bool) -> None:
     if refresher.needs_backfill():
         print("Fetching price history in the background. The app stays usable meanwhile.")
         refresher.start_background()
+    if not con.execute("SELECT count(*) FROM index_members").fetchone()[0]:
+        threading.Thread(target=load_universes, args=(con.cursor(),), daemon=True).start()
     url = f"http://{HOST}:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
@@ -61,6 +73,7 @@ def update() -> None:
     if not refresher.run():
         error = refresher.status()["last_error"]
         sys.exit(f"Update failed: {error}\nYour existing data was kept.")
+    load_universes(con)
     print("Update finished.")
 
 

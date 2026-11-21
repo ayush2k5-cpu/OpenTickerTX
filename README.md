@@ -130,12 +130,13 @@ data_dir = "~/.opentickertx"
 
 This repository ships **no NSE market data**. Each user fetches data directly onto their personal machine.
 
-- **Informational and Personal Use:** NSE data accessed via NSE MCP endpoints and bhavcopy feeds is for personal, informational, and non-commercial use only.
+- **Informational and Personal Use:** NSE data accessed via NSE MCP endpoints and bhavcopy feeds, and the Nifty Indices constituent files, are for personal, informational, and non-commercial use only.
 - **No AI Training:** NSE terms explicitly prohibit using market data to commercially exploit, train, or fine-tune AI models.
 - **No Redistribution:** Do not redistribute, re-host, or publish market data fetched by the application.
 - **Source References:**
   - [NSE India MCP](https://mcp.nseindia.in/)
   - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
+  - [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use) (index members and company names, see `docs/DataSources.md`)
 
 ---
 

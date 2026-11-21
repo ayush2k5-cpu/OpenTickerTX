@@ -109,7 +109,7 @@ def test_sort_by_field_outside_conditions_adds_a_column(client, universe):
         {"conditions": [{"field": "last_close", "op": "between", "value": 9, "value_to": 1}]},
         {"conditions": [{"field": "last_close", "op": "between", "value": 1}]},
         {"sort": {"field": "last_close; DROP TABLE metrics_latest"}},
-        {"universe": "nifty50"},
+        {"universe": "nifty1000"},
         {"limit": 0},
         {"limit": 100000},
         {"where": "1=1"},
