@@ -257,6 +257,55 @@ body {
   cursor: default;
 }
 
+.screener-layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.screener-picker h2 {
+  margin: 1rem 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+.screener-picker ul,
+.screener-conditions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screener-picker li {
+  padding: 0.35rem 0;
+}
+
+.screener-conditions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+}
+
+.screener-conditions input {
+  width: 6rem;
+}
+
+.screener-row {
+  cursor: pointer;
+}
+
+.screener-row:hover {
+  background: var(--surface);
+}
+
+@media (max-width: 800px) {
+  .screener-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 .watchlist-panel {
   margin-top: 0.75rem;
   overflow-x: auto;
