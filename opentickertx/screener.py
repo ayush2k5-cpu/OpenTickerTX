@@ -1,0 +1,228 @@
+"""Screener field registry and engine: validates a screen definition and builds parameterised SQL.
+
+Column names reach the SQL text only from FIELDS, never from the client. Values are bound
+parameters.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+import duckdb
+from pydantic import BaseModel, ConfigDict, Field
+
+
+@dataclass(frozen=True)
+class ScreenField:
+    id: str
+    label: str
+    group: Literal["price", "volume", "technical"]
+    type: Literal["number", "boolean"]
+    unit: str
+    description: str
+
+
+def _f(id, label, group, unit, description, type="number") -> ScreenField:
+    return ScreenField(id, label, group, type, unit, description)
+
+
+FIELDS: list[ScreenField] = [
+    _f("last_close", "Last close", "price", "INR", "Latest closing price."),
+    _f(
+        "day_change_pct",
+        "Day change",
+        "price",
+        "%",
+        "How much the price moved since the previous close.",
+    ),
+    _f("return_1w", "1-week return", "price", "%", "Price change over the last week."),
+    _f("return_1m", "1-month return", "price", "%", "Price change over the last month."),
+    _f("return_3m", "3-month return", "price", "%", "Price change over the last three months."),
+    _f("return_6m", "6-month return", "price", "%", "Price change over the last six months."),
+    _f("return_1y", "1-year return", "price", "%", "Price change over the last year."),
+    _f(
+        "dist_high_52w_pct",
+        "From 52-week high",
+        "price",
+        "%",
+        "How far the price sits below its 52-week high; 0 means right at the high.",
+    ),
+    _f(
+        "dist_low_52w_pct",
+        "From 52-week low",
+        "price",
+        "%",
+        "How far the price sits above its 52-week low.",
+    ),
+    _f(
+        "avg_volume_20d",
+        "Average volume (20d)",
+        "volume",
+        "shares",
+        "Average shares traded per day over the last 20 days.",
+    ),
+    _f(
+        "volume_spike_ratio",
+        "Volume vs average",
+        "volume",
+        "x",
+        "Latest volume as a multiple of the 20-day average; 3 means three times the usual.",
+    ),
+    _f("turnover", "Turnover", "volume", "INR", "Value of shares traded on the latest day."),
+    _f(
+        "price_vs_sma_20_pct",
+        "Vs 20-day average",
+        "technical",
+        "%",
+        "How far the price is above or below its 20-day average.",
+    ),
+    _f(
+        "price_vs_sma_50_pct",
+        "Vs 50-day average",
+        "technical",
+        "%",
+        "How far the price is above or below its 50-day average.",
+    ),
+    _f(
+        "price_vs_sma_200_pct",
+        "Vs 200-day average",
+        "technical",
+        "%",
+        "How far the price is above or below its 200-day average.",
+    ),
+    _f(
+        "rsi_14",
+        "RSI (14)",
+        "technical",
+        "0-100",
+        "Momentum gauge: under 30 is often called oversold, over 70 overbought.",
+    ),
+    _f(
+        "macd",
+        "MACD",
+        "technical",
+        "INR",
+        "Gap between the 12-day and 26-day averages; above 0 means short-term momentum is up.",
+    ),
+    _f(
+        "volatility_20d",
+        "Volatility (20d)",
+        "technical",
+        "% a year",
+        "How much the price swings day to day, scaled to a year.",
+    ),
+    _f(
+        "atr_14",
+        "ATR (14)",
+        "technical",
+        "INR",
+        "Average distance the price travels in a day over 14 days.",
+    ),
+    _f(
+        "golden_cross",
+        "Golden cross",
+        "technical",
+        "",
+        "The 50-day average crossed above the 200-day average in the last 10 sessions.",
+        "boolean",
+    ),
+    _f(
+        "death_cross",
+        "Death cross",
+        "technical",
+        "",
+        "The 50-day average crossed below the 200-day average in the last 10 sessions.",
+        "boolean",
+    ),
+]
+FIELD_BY_ID = {f.id: f for f in FIELDS}
+
+DEFAULT_COLUMNS = ["last_close", "day_change_pct"]
+MAX_LIMIT = 500
+
+
+class ScreenError(ValueError):
+    """The screen definition is not valid against the registry."""
+
+
+class Condition(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    field: str
+    op: Literal["gt", "lt", "between", "is_true"]
+    value: float | None = Field(default=None, allow_inf_nan=False)
+    value_to: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class Sort(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    field: str
+    ascending: bool = True
+
+
+class ScreenDefinition(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    universe: Literal["all"] = "all"
+    conditions: list[Condition] = Field(default_factory=list, max_length=50)
+    sort: Sort | None = None
+    limit: int = Field(default=100, ge=1, le=MAX_LIMIT)
+
+
+def _where(conditions: list[Condition]) -> tuple[str, list[float]]:
+    clauses = ["NOT coalesce(i.is_index, FALSE)", "coalesce(i.active, TRUE)"]
+    params: list[float] = []
+    for c in conditions:
+        field = FIELD_BY_ID.get(c.field)
+        if field is None:
+            raise ScreenError(f"Unknown field: {c.field[:40]!r}")
+        col = f"m.{field.id}"
+        if c.op == "is_true":
+            if field.type != "boolean":
+                raise ScreenError(f"{field.id} is not a yes/no field")
+            clauses.append(f"{col} IS TRUE")
+            continue
+        if field.type != "number":
+            raise ScreenError(f"{field.id} only supports is true")
+        if c.value is None:
+            raise ScreenError(f"{c.op} needs a value")
+        if c.op == "between":
+            if c.value_to is None or c.value > c.value_to:
+                raise ScreenError("between needs a low value and a high value, low first")
+            clauses.append(f"{col} BETWEEN ? AND ?")
+            params += [c.value, c.value_to]
+        else:
+            clauses.append(f"{col} {'>' if c.op == 'gt' else '<'} ?")
+            params.append(c.value)
+    return " AND ".join(clauses), params
+
+
+def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> dict:
+    where, params = _where(definition.conditions)
+
+    columns = list(dict.fromkeys(c.field for c in definition.conditions)) or DEFAULT_COLUMNS
+    order = "i.symbol"
+    if definition.sort:
+        sort = definition.sort
+        if sort.field in ("symbol", "name"):
+            order = f"i.{sort.field} {'ASC' if sort.ascending else 'DESC'}, i.symbol"
+        elif sort.field in FIELD_BY_ID:
+            if sort.field not in columns:
+                columns.append(sort.field)
+            order = f"m.{sort.field} {'ASC' if sort.ascending else 'DESC'} NULLS LAST, i.symbol"
+        else:
+            raise ScreenError(f"Unknown sort field: {sort.field[:40]!r}")
+
+    source = "FROM instruments i JOIN metrics_latest m USING (symbol)"
+    count = con.execute(f"SELECT count(*) {source} WHERE {where}", params).fetchone()[0]
+    select = ", ".join(["i.symbol", "i.name", *(f"m.{c}" for c in columns)])
+    rows = con.execute(
+        f"SELECT {select} {source} WHERE {where} ORDER BY {order} LIMIT ?",
+        [*params, definition.limit],
+    ).fetchall()
+    keys = ["symbol", "name", *columns]
+    return {
+        "count": count,
+        "columns": columns,
+        "rows": [dict(zip(keys, row, strict=True)) for row in rows],
+    }
