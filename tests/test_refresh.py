@@ -84,7 +84,7 @@ def spy(source_dir):
 
 
 def refresher(con, source, **kw) -> Refresher:
-    return Refresher(con, source, today=lambda: TODAY, **kw)
+    return Refresher(con, source, today=lambda: TODAY, sleep=lambda s: None, **kw)
 
 
 def count(con, symbol: str) -> int:
@@ -269,3 +269,86 @@ def test_refresh_writes_one_metrics_row_per_equity_with_nulls_for_short_history(
         "SELECT symbol, as_of, last_close, sma_20, rsi_14 FROM metrics_latest ORDER BY symbol"
     ).fetchall()
     assert rows == [(s, TODAY, 20.0, None, None) for s in ("AAA", "BBB", "CCC")]
+
+
+def many_symbols(source_dir, n: int) -> list[str]:
+    symbols = [f"S{i:03d}" for i in range(n)]
+    (source_dir / "instruments.json").write_text(
+        json.dumps([{"symbol": s, "name": s, "series": "EQ"} for s in symbols])
+    )
+    (source_dir / "bars.json").write_text(json.dumps({s: bars(DAYS) for s in symbols}))
+    return symbols
+
+
+def test_flaky_step_is_retried_and_counted_as_retried(con, spy, capsys):
+    real = spy.fetch_bars
+    tries = {"BBB": 0}
+
+    def flaky(symbol, start, end):
+        if symbol == "BBB":
+            tries["BBB"] += 1
+            if tries["BBB"] < 3:
+                raise ConnectionError("blip")
+        return real(symbol, start, end)
+
+    spy.fetch_bars = flaky
+    r = refresher(con, spy)
+
+    assert r.run()
+
+    assert tries["BBB"] == 3 and count(con, "BBB") == 10
+    assert r._progress["retried"] == 1 and r._progress["errors"] == 0  # noqa: SLF001
+    assert "summary: 11 ok, 1 retried, 0 failed. Failed: none" in capsys.readouterr().out
+
+
+def test_step_failing_all_attempts_is_counted_and_named(con, spy, capsys):
+    spy.fail = {"BBB"}
+    r = refresher(con, spy)
+
+    assert r.run() is False
+
+    assert spy.calls.count("history:BBB") == 3
+    out = capsys.readouterr().out
+    assert "summary: 11 ok, 0 retried, 1 failed. Failed: BBB" in out
+    assert "12 of 12 steps done, 1 failed (8.3%), 0 retried" in out
+
+
+def test_too_many_failures_stop_the_run_early(con, spy, source_dir):
+    symbols = many_symbols(source_dir, 200)
+    spy.fail = set(symbols[::2])
+    r = refresher(con, spy, workers=1)
+
+    assert r.run() is False
+
+    assert r._progress["done"] < 209  # noqa: SLF001
+    status, error = con.execute("SELECT status, error FROM refresh_runs").fetchone()
+    assert status == "failed" and "stopped early" in error
+    assert error.count("source dropped") == 3
+    assert con.execute("SELECT count(*) FROM metrics_latest").fetchone()[0] == 0
+    assert con.execute("SELECT count(DISTINCT symbol) FROM daily_bars").fetchone()[0] < 200
+
+
+def test_few_failures_do_not_stop_the_run(con, spy, source_dir):
+    symbols = many_symbols(source_dir, 100)
+    spy.fail = set(symbols[:5])
+    r = refresher(con, spy, workers=1)
+
+    assert r.run() is False
+
+    error = con.execute("SELECT error FROM refresh_runs").fetchone()[0]
+    assert "stopped early" not in error and error.startswith("5 of ")
+    assert con.execute("SELECT count(DISTINCT symbol) FROM daily_bars").fetchone()[0] >= 95
+
+
+def test_status_reports_counts_while_running(con, spy):
+    r = refresher(con, spy)
+    r._progress.update(kind="backfill", done=40, total=100, errors=2, retried=3)  # noqa: SLF001
+    r._lock.acquire()  # noqa: SLF001
+    try:
+        s = r.status()
+    finally:
+        r._lock.release()  # noqa: SLF001
+
+    assert (s["done"], s["total"], s["remaining"], s["errors"], s["retried"]) == (40, 100, 60, 2, 3)
+    assert s["failure_percent"] == 5.0
+    assert "40 of 100 steps done, 2 failed (5.0%), 3 retried" in s["progress"]
