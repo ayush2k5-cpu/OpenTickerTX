@@ -20,7 +20,11 @@
 .market-counts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0; }
 .market-counts dt, .market-table thead { color: var(--muted); font-size: var(--fs-sm); }
 .market-counts dd { margin: 0; font-weight: 600; }
-.market-page .mood-slot { border-style: dashed; background: transparent; }
+.mood-card { display: grid; gap: 0.5rem; }
+.mood-card h2 { margin: 0; }
+.mood-gauge { width: 100%; max-width: 14rem; margin: 0 auto; }
+.mood-score { fill: currentColor; font-size: 2rem; font-weight: 700; }
+.mood-history { display: block; width: 100%; height: 3.5rem; color: #91a8eb; }
 .market-table { width: 100%; border-collapse: collapse; text-align: left; }
 .market-table :is(th, td) { padding: 0.45rem 0; }
 .market-table :is(th, td):last-child { text-align: right; }

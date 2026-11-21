@@ -107,4 +107,5 @@ def test_overview_of_empty_store(client):
         "most_active_by_turnover": [],
         "breadth": {"advances": 0, "declines": 0, "unchanged": 0},
         "highs_lows_52w": {"highs": 0, "lows": 0, "eligible": 0},
+        "mood": None,
     }

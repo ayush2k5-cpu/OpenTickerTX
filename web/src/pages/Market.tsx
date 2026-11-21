@@ -17,7 +17,26 @@ type Stock = {
   turnover: number | null;
 };
 
+type Mood = {
+  date: string;
+  score: number;
+  zone: string;
+  components: Record<string, number>;
+  missing: string[];
+  why: string;
+  history: { date: string; score: number }[];
+};
+
+const COMPONENT_NAMES: Record<string, string> = {
+  breadth: "Breadth",
+  highs_lows: "New highs vs lows",
+  vix: "India VIX",
+  momentum: "Nifty 50 momentum",
+  turnover: "Turnover",
+};
+
 type Overview = {
+  mood: Mood | null;
   as_of: string | null;
   indices: IndexCard[];
   gainers: Stock[];
@@ -55,6 +74,56 @@ function Trend({ closes }: { closes: number[] }) {
         <polyline points={points.join(" ")} fill="none" stroke="currentColor"
           strokeWidth="2" vectorEffect="non-scaling-stroke" />}
     </svg>
+  );
+}
+
+function Gauge({ score }: { score: number }) {
+  const angle = Math.PI * (1 - score / 100);
+  const x = 100 + 80 * Math.cos(angle);
+  const y = 100 - 80 * Math.sin(angle);
+  return (
+    <svg viewBox="0 0 200 115" className="mood-gauge" role="img"
+      aria-label={`Market mood ${Math.round(score)} out of 100`}>
+      <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="currentColor"
+        strokeOpacity="0.25" strokeWidth="14" />
+      <path d={`M 20 100 A 80 80 0 0 1 ${x} ${y}`} fill="none" stroke="var(--accent)"
+        strokeWidth="14" />
+      <text x="100" y="98" textAnchor="middle" className="mood-score">{Math.round(score)}</text>
+    </svg>
+  );
+}
+
+function MoodHistory({ history }: { history: Mood["history"] }) {
+  const points = history.map((h, i) => {
+    const x = 1 + 198 * i / Math.max(1, history.length - 1);
+    return `${x},${61 - 0.6 * h.score}`;
+  });
+  return (
+    <svg viewBox="0 0 200 62" preserveAspectRatio="none" className="mood-history" role="img"
+      aria-label={`Mood score history, ${history.length} sessions, from ${Math.round(history[0].score)} to ${Math.round(history[history.length - 1].score)}`}>
+      {history.length === 1 ? <circle cx="1" cy="31" r="1" fill="currentColor" /> :
+        <polyline points={points.join(" ")} fill="none" stroke="currentColor"
+          strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+    </svg>
+  );
+}
+
+function MoodCard({ mood }: { mood: Mood | null }) {
+  if (!mood) {
+    return <section className="stock-card"><h2>Market mood</h2>
+      <p className="muted">Waiting for enough stored history.</p></section>;
+  }
+  return (
+    <section className="stock-card mood-card">
+      <h2>Market mood</h2>
+      <Gauge score={mood.score} />
+      <p><strong>{mood.zone}</strong></p>
+      <p>{mood.why}</p>
+      {mood.missing.length > 0 && <p className="muted">
+        Not counted today: {mood.missing.map((k) => COMPONENT_NAMES[k] ?? k).join(", ")}.
+      </p>}
+      <MoodHistory history={mood.history} />
+    </section>
   );
 }
 
@@ -137,8 +206,7 @@ export default function Market() {
               <div><dt>New lows</dt><dd>{number.format(data.highs_lows_52w.lows)}</dd></div>
             </dl> : <p className="muted">Waiting for a year of stock history.</p>}
           </section>
-          {/* Reserved for the Otx13 Market Mood Index. */}
-          <section className="stock-card mood-slot"><h2>Market mood</h2><p className="muted">Coming soon</p></section>
+          <MoodCard mood={data.mood} />
         </div>
         <div className="market-rankings">
           <Ranking title="Top gainers" rows={data.gainers} field="day_change_pct" label="Day change" />
