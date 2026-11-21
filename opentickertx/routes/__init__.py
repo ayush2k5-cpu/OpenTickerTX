@@ -13,4 +13,3 @@ ROUTERS: list[APIRouter] = [
     stocks.router,
     watchlist.router,
 ]
-
