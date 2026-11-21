@@ -14,7 +14,7 @@ class Preset(BaseModel):
 PRESETS: list[Preset] = [
     Preset(
         name="Rocket Fuel",
-        description="High momentum stocks with 3-month return above 20% and trading above 50 and 200-day averages.",
+        description="Strong momentum: 3-month return above 20%, above 50 and 200-day averages.",
         definition=ScreenDefinition(
             universe="all",
             conditions=[
@@ -26,7 +26,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         name="Breakout Squad",
-        description="Stocks knocking on the door of their 52-week high, within 2 percent of the peak.",
+        description="Knocking on the door of the 52-week high, within 2 percent of it.",
         definition=ScreenDefinition(
             universe="all",
             conditions=[
@@ -36,7 +36,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         name="Volume Bomb",
-        description="Unusual trading activity with latest volume surging to more than 3 times the 20-day average.",
+        description="Unusual activity: latest volume more than 3 times the 20-day average.",
         definition=ScreenDefinition(
             universe="all",
             conditions=[
@@ -46,7 +46,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         name="Comeback Kids",
-        description="Oversold stocks near 52-week lows looking for a turnaround, with RSI below 35 and within 10 percent of low.",
+        description="Oversold bounce hunters: RSI below 35, within 10 percent of 52-week low.",
         definition=ScreenDefinition(
             universe="all",
             conditions=[
@@ -57,7 +57,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         name="Steady Stackers",
-        description="Low volatility uptrending stocks trading above their 200-day average with positive 1-year returns.",
+        description="Calm uptrends: above 200-day average, volatility below 25%, 1-year gain.",
         definition=ScreenDefinition(
             universe="all",
             conditions=[
