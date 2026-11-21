@@ -5,7 +5,7 @@ import pytest
 def sample_metrics(seed):
     seed.instruments("RELIANCE", "TCS", "INFY", "HDFCBANK", "ITC")
     # Rocket Fuel: return_3m > 20, price_vs_sma_50_pct > 0, price_vs_sma_200_pct > 0
-    # Breakout Squad: dist_high_52w_pct < 2
+    # Breakout Squad: dist_high_52w_pct > -2
     # Volume Bomb: volume_spike_ratio > 3
     # Comeback Kids: rsi_14 < 35, dist_low_52w_pct < 10
     # Steady Stackers: price_vs_sma_200_pct > 0, volatility_20d < 25, return_1y > 0
@@ -15,7 +15,7 @@ def sample_metrics(seed):
         return_3m=25,
         price_vs_sma_50_pct=5,
         price_vs_sma_200_pct=10,
-        dist_high_52w_pct=1.5,
+        dist_high_52w_pct=-1.5,
         volume_spike_ratio=3.5,
         rsi_14=30,
         dist_low_52w_pct=5,
@@ -28,7 +28,7 @@ def sample_metrics(seed):
         return_3m=5,
         price_vs_sma_50_pct=-2,
         price_vs_sma_200_pct=-5,
-        dist_high_52w_pct=15,
+        dist_high_52w_pct=-15,
         volume_spike_ratio=1.0,
         rsi_14=60,
         dist_low_52w_pct=25,

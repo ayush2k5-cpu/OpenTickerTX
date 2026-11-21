@@ -30,7 +30,7 @@ PRESETS: list[Preset] = [
         definition=ScreenDefinition(
             universe="all",
             conditions=[
-                {"field": "dist_high_52w_pct", "op": "lt", "value": 2.0},
+                {"field": "dist_high_52w_pct", "op": "gt", "value": -2.0},
             ],
         ),
     ),

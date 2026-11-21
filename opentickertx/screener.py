@@ -46,7 +46,7 @@ FIELDS: list[ScreenField] = [
         "From 52-week high",
         "price",
         "%",
-        "How far the price sits below its 52-week high; 0 means right at the high.",
+        "Distance from the 52-week high; 0 is right at the high, -10 is 10 percent below it.",
     ),
     _f(
         "dist_low_52w_pct",
