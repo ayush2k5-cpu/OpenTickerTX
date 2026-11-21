@@ -3,7 +3,8 @@ from threading import Lock
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from opentickertx.routes.deps import Con
+from opentickertx.quotes import DisplayPrice, display_price
+from opentickertx.routes.deps import Con, Quotes
 
 router = APIRouter(prefix="/api/watchlist")
 write_lock = Lock()
@@ -15,6 +16,7 @@ class WatchlistRow(BaseModel):
     last_close: float | None
     day_change_pct: float | None
     position_52w_pct: float | None
+    quote: DisplayPrice | None
 
 
 class WatchlistAdd(BaseModel):
@@ -26,7 +28,7 @@ class WatchlistOrder(BaseModel):
 
 
 @router.get("")
-def list_watchlist(con: Con) -> list[WatchlistRow]:
+def list_watchlist(con: Con, quotes: Quotes, include_quotes: bool = True) -> list[WatchlistRow]:
     rows = con.execute(
         """
         SELECT w.symbol, i.name, m.last_close, m.day_change_pct,
@@ -40,6 +42,7 @@ def list_watchlist(con: Con) -> list[WatchlistRow]:
         ORDER BY w.position, w.added_at, w.symbol
         """
     ).fetchall()
+    snapshots = quotes.get(con, [row[0] for row in rows]) if include_quotes else {}
     return [
         WatchlistRow(
             symbol=symbol,
@@ -47,6 +50,9 @@ def list_watchlist(con: Con) -> list[WatchlistRow]:
             last_close=close,
             day_change_pct=change,
             position_52w_pct=position,
+            quote=display_price(con, symbol, snapshots.get(symbol), close, change)
+            if include_quotes
+            else None,
         )
         for symbol, name, close, change, position in rows
     ]

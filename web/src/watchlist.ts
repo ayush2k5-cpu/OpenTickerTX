@@ -1,9 +1,12 @@
+import type { DisplayPrice } from "./QuoteLabel";
+
 export type WatchlistRow = {
   symbol: string;
   name: string | null;
   last_close: number | null;
   day_change_pct: number | null;
   position_52w_pct: number | null;
+  quote: DisplayPrice | null;
 };
 
 async function request(path = "", options?: RequestInit) {
@@ -12,8 +15,8 @@ async function request(path = "", options?: RequestInit) {
   return response;
 }
 
-export async function loadWatchlist(signal: AbortSignal): Promise<WatchlistRow[]> {
-  return (await request("", { signal })).json();
+export async function loadWatchlist(signal: AbortSignal, includeQuotes = true): Promise<WatchlistRow[]> {
+  return (await request(includeQuotes ? "" : "?include_quotes=false", { signal })).json();
 }
 
 export async function addToWatchlist(symbol: string) {

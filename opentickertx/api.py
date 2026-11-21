@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -6,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from opentickertx import __version__
 from opentickertx.nse_source import NseMcpSource
+from opentickertx.quotes import DelayedQuotes, utc_now
 from opentickertx.refresh import Refresher
 from opentickertx.routes import ROUTERS
 
@@ -14,10 +17,13 @@ def create_app(
     con: duckdb.DuckDBPyConnection,
     web_dist: Path | None = None,
     refresher: Refresher | None = None,
+    *,
+    quote_clock: Callable[[], datetime] = utc_now,
 ) -> FastAPI:
     app = FastAPI(title="OpenTickerTX", version=__version__)
     app.state.con = con
     app.state.refresher = refresher or Refresher(con, NseMcpSource())
+    app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
     for router in ROUTERS:
         app.include_router(router)
 

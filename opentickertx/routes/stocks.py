@@ -2,7 +2,8 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
-from opentickertx.routes.deps import Con
+from opentickertx.quotes import display_price
+from opentickertx.routes.deps import Con, Quotes
 from opentickertx.signals import signals
 from opentickertx.store import read_bars
 
@@ -64,7 +65,7 @@ STAT_FIELDS = [
 
 
 @router.get("/stocks/{symbol}")
-def stock_detail(con: Con, symbol: str) -> dict:
+def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
     with con.cursor() as cursor:
         instrument = cursor.execute(
             "SELECT symbol, name, sector FROM instruments WHERE symbol = ?", [symbol.upper()]
@@ -83,11 +84,15 @@ def stock_detail(con: Con, symbol: str) -> dict:
         ).fetchall()
 
     as_of = metrics.get("as_of")
+    quote = quotes.get(con, [symbol]).get(symbol)
     return {
         "symbol": symbol,
         "name": name,
         "sector": sector,
         "as_of": as_of.isoformat() if as_of else None,
+        "quote": display_price(
+            con, symbol, quote, metrics.get("last_close"), metrics.get("day_change_pct")
+        ),
         "stats": {f: metrics.get(f) for f in STAT_FIELDS},
         "returns": {label: metrics.get(f) for label, f in RETURN_FIELDS.items()},
         "signals": signals(metrics),

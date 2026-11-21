@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { QuoteLabel } from "../QuoteLabel";
 import {
   loadWatchlist,
   removeFromWatchlist,
@@ -10,8 +11,8 @@ import {
 const columns = [
   { field: "symbol", label: "Symbol" },
   { field: "name", label: "Company" },
-  { field: "last_close", label: "Last close" },
-  { field: "day_change_pct", label: "Day change" },
+  { field: "price", label: "Price" },
+  { field: "change_pct", label: "Day change" },
   { field: "position_52w_pct", label: "52-week position" },
 ] as const;
 type Field = (typeof columns)[number]["field"];
@@ -25,9 +26,13 @@ const changePercent = new Intl.NumberFormat("en-IN", {
 });
 const rangePercent = new Intl.NumberFormat("en-IN", { style: "percent", maximumFractionDigits: 1 });
 
+function sortValue(row: WatchlistRow, field: Field) {
+  return field === "price" || field === "change_pct" ? row.quote?.[field] : row[field];
+}
+
 function compareRows(a: WatchlistRow, b: WatchlistRow, sort: Sort) {
-  const left = a[sort.field];
-  const right = b[sort.field];
+  const left = sortValue(a, sort.field);
+  const right = sortValue(b, sort.field);
   if (left == null) return right == null ? 0 : 1;
   if (right == null) return -1;
   const comparison = typeof left === "number" && typeof right === "number"
@@ -114,55 +119,62 @@ export default function Watchlist() {
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map((row, index) => (
-                  <tr key={row.symbol}>
-                    <th scope="row"><Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link></th>
-                    <td>{row.name ?? "—"}</td>
-                    <td>{row.last_close == null ? "—" : currency.format(row.last_close)}</td>
-                    <td className={row.day_change_pct ? (row.day_change_pct > 0 ? "stock-up" : "stock-down") : undefined}>
-                      {row.day_change_pct == null ? "—" : changePercent.format(row.day_change_pct / 100)}
-                    </td>
-                    <td>{row.position_52w_pct == null ? "—" : rangePercent.format(row.position_52w_pct / 100)}</td>
-                    <td>
-                      <div className="watchlist-actions">
-                        {!sort && (
-                          <>
-                            <button
-                              className="watchlist-button"
-                              type="button"
-                              aria-label={`Move ${row.symbol} up`}
-                              disabled={saving || index === 0}
-                              onClick={() => move(index, -1)}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              className="watchlist-button"
-                              type="button"
-                              aria-label={`Move ${row.symbol} down`}
-                              disabled={saving || index === visibleRows.length - 1}
-                              onClick={() => move(index, 1)}
-                            >
-                              ↓
-                            </button>
-                          </>
-                        )}
-                        <button
-                          className="watchlist-button"
-                          type="button"
-                          aria-label={`Remove ${row.symbol}`}
-                          disabled={saving}
-                          onClick={() => void save(
-                            rows.filter(({ symbol }) => symbol !== row.symbol),
-                            () => removeFromWatchlist(row.symbol),
+                {visibleRows.map((row, index) => {
+                  const quote = row.quote;
+                  const change = quote?.change_pct;
+                  return (
+                    <tr key={row.symbol}>
+                      <th scope="row"><Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link></th>
+                      <td>{row.name ?? "—"}</td>
+                      <td>
+                        {quote?.price == null ? "—" : currency.format(quote.price)}
+                        {quote?.price != null && <div className="muted"><QuoteLabel quote={quote} /></div>}
+                      </td>
+                      <td className={change ? (change > 0 ? "stock-up" : "stock-down") : undefined}>
+                        {change == null ? "—" : changePercent.format(change / 100)}
+                      </td>
+                      <td>{row.position_52w_pct == null ? "—" : rangePercent.format(row.position_52w_pct / 100)}</td>
+                      <td>
+                        <div className="watchlist-actions">
+                          {!sort && (
+                            <>
+                              <button
+                                className="watchlist-button"
+                                type="button"
+                                aria-label={`Move ${row.symbol} up`}
+                                disabled={saving || index === 0}
+                                onClick={() => move(index, -1)}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                className="watchlist-button"
+                                type="button"
+                                aria-label={`Move ${row.symbol} down`}
+                                disabled={saving || index === visibleRows.length - 1}
+                                onClick={() => move(index, 1)}
+                              >
+                                ↓
+                              </button>
+                            </>
                           )}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <button
+                            className="watchlist-button"
+                            type="button"
+                            aria-label={`Remove ${row.symbol}`}
+                            disabled={saving}
+                            onClick={() => void save(
+                              rows.filter(({ symbol }) => symbol !== row.symbol),
+                              () => removeFromWatchlist(row.symbol),
+                            )}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

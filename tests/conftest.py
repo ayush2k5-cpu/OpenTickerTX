@@ -1,9 +1,12 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from opentickertx.api import create_app
+from opentickertx.fake_source import FakeMarketSource
+from opentickertx.refresh import Refresher
 from opentickertx.store import open_store
 
 
@@ -75,4 +78,5 @@ def web_dist(tmp_path):
 
 @pytest.fixture
 def client(con, web_dist) -> TestClient:
-    return TestClient(create_app(con, web_dist))
+    source = FakeMarketSource(Path(__file__).parent / "fixtures")
+    return TestClient(create_app(con, web_dist, Refresher(con, source)))
