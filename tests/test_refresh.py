@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from opentickertx.api import create_app
 from opentickertx.fake_source import FakeMarketSource
+from opentickertx.mood import load_inputs
 from opentickertx.refresh import INDEX_NAMES, Refresher
 
 
@@ -109,22 +110,75 @@ def test_second_run_fetches_nothing_new(con, spy):
 
     assert refresher(con, spy).run()
 
-    assert "list" not in spy.calls and not [c for c in spy.calls if c.startswith("history")]
+    assert spy.calls.count("list") == 1
+    assert not [c for c in spy.calls if c.startswith("history")]
     assert spy.calls.count("bulk") == 1
     assert con.execute("SELECT count(*) FROM daily_bars").fetchone()[0] == 40
     last = con.execute("SELECT kind, status, rows FROM refresh_runs ORDER BY id DESC").fetchone()
     assert last == ("update", "success", 0)
 
 
-def test_update_takes_the_new_day_in_bulk_without_history(con, spy, source_dir):
+def test_update_takes_the_new_day_in_bulk_without_history(con, spy, source_dir, web_dist):
     refresher(con, spy).run()
     con.execute("DELETE FROM daily_bars WHERE date = ?", [TODAY])
     spy.calls.clear()
+    updated = bars(DAYS)
+    updated[-1]["turnover"] = updated[-1]["close"] * updated[-1]["volume"]
+    (source_dir / "bars.json").write_text(
+        json.dumps({"AAA": updated, "BBB": bars(DAYS), "CCC": bars(DAYS)})
+    )
+    r = refresher(con, spy)
 
-    assert refresher(con, spy).run()
+    assert r.run()
 
     assert count(con, "AAA") == 10
     assert not [c for c in spy.calls if c.startswith("history")]
+    turnover = con.execute(
+        "SELECT turnover FROM daily_bars WHERE symbol = 'AAA' AND date = ?", [TODAY]
+    ).fetchone()[0]
+    assert turnover == 20180.0
+    with TestClient(create_app(con, web_dist, r)) as client:
+        overview = client.get("/api/market/overview").json()
+    assert [(row["symbol"], row["turnover"]) for row in overview["most_active_by_turnover"]] == [
+        ("AAA", turnover)
+    ]
+    assert load_inputs(con)["turnover"][TODAY] == turnover
+
+
+def test_update_adds_new_listing_and_preserves_existing_metadata(con, spy, source_dir):
+    r = refresher(con, spy)
+    assert r.run()
+    listing = [
+        {"symbol": s, "name": f"Live {s}", "series": "BE"} for s in ("AAA", "BBB", "CCC", "NEW")
+    ]
+    (source_dir / "instruments.json").write_text(json.dumps(listing))
+    (source_dir / "bars.json").write_text(json.dumps({"NEW": bars(DAYS[-2:])}))
+
+    assert r.run()
+
+    assert con.execute(
+        "SELECT symbol, name, series, active FROM instruments"
+        " WHERE symbol IN ('AAA', 'NEW') ORDER BY symbol"
+    ).fetchall() == [("AAA", "AAA", "EQ", True), ("NEW", "Live NEW", "BE", True)]
+    assert count(con, "NEW") == 2
+
+
+def test_update_deactivates_missing_symbol_and_reactivates_it_when_listed(con, spy, source_dir):
+    r = refresher(con, spy)
+    assert r.run()
+    instruments = source_dir / "instruments.json"
+    original = instruments.read_text()
+    instruments.write_text(
+        json.dumps([row for row in json.loads(original) if row["symbol"] != "BBB"])
+    )
+
+    assert r.run()
+    assert con.execute("SELECT active FROM instruments WHERE symbol = 'BBB'").fetchone() == (False,)
+
+    instruments.write_text(original)
+    assert r.run()
+    assert con.execute("SELECT active FROM instruments WHERE symbol = 'BBB'").fetchone() == (True,)
+    assert count(con, "BBB") == 10
 
 
 def test_gap_longer_than_a_day_falls_back_to_history(con, spy):
@@ -197,16 +251,20 @@ def test_failed_instrument_list_records_the_run_and_stores_nothing(con, spy):
     assert "no network" in r.status()["last_error"]
 
 
-def test_symbol_with_no_history_is_deactivated_and_not_retried(con, spy, source_dir):
+def test_empty_history_keeps_listed_symbol_active_and_retries_on_update(con, spy, source_dir):
+    original = (source_dir / "bars.json").read_text()
     (source_dir / "bars.json").write_text(json.dumps({"AAA": bars(DAYS)}))
     r = refresher(con, spy)
-    r.run()
+    assert r.run()
 
-    active = dict(con.execute("SELECT symbol, active FROM instruments").fetchall())
-    assert active["AAA"] is True and active["BBB"] is False
+    assert con.execute("SELECT active FROM instruments WHERE symbol = 'BBB'").fetchone() == (True,)
+    assert count(con, "BBB") == 0
+    assert not refresher(con, spy).needs_backfill()
     spy.calls.clear()
-    r.run()
-    assert "history:BBB" not in spy.calls
+    (source_dir / "bars.json").write_text(original)
+    assert r.run()
+    assert spy.calls.count("history:BBB") == 1
+    assert count(con, "BBB") == 10
 
 
 def test_backfill_depth_is_clamped_to_the_source_window(con, spy):

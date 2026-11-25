@@ -125,6 +125,7 @@ def mcp_caller(url: str, tool: str, args: dict) -> dict:
 
 def close_sessions() -> None:
     """Close every open session; call once the worker threads are idle or gone."""
+    _local.__dict__.pop("sessions", None)
     with _sessions_lock:
         opened, _sessions[:] = list(_sessions), []
     for session in opened:
@@ -246,6 +247,7 @@ class NseMcpSource:
                     close=q["close"],
                     prev_close=q.get("prev_close"),
                     volume=q["volume"],
+                    turnover=q["close"] * q["volume"],
                 )
                 for q in data.get("quotes", [])
             ]
