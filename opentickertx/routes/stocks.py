@@ -1,5 +1,6 @@
 from typing import Literal
 
+import duckdb
 from fastapi import APIRouter, HTTPException
 
 from opentickertx.quotes import display_price
@@ -23,7 +24,8 @@ def search(con: Con, q: str = "") -> list[dict]:
         rows = cursor.execute(
             """
             SELECT symbol, name FROM instruments
-            WHERE starts_with(upper(symbol), $term) OR contains(upper(name), $term)
+            WHERE NOT is_index
+              AND (starts_with(upper(symbol), $term) OR contains(upper(name), $term))
             ORDER BY starts_with(upper(symbol), $term) DESC, symbol
             LIMIT 20
             """,
@@ -64,6 +66,21 @@ STAT_FIELDS = [
 ]
 
 
+def _corporate_actions(
+    cursor: duckdb.DuckDBPyConnection, symbol: str, limit: int | None = None
+) -> list[dict]:
+    rows = cursor.execute(
+        """
+        SELECT ex_date, kind, purpose FROM corporate_actions
+        WHERE symbol = ? ORDER BY ex_date DESC, kind, purpose LIMIT ?
+        """,
+        [symbol, limit],
+    ).fetchall()
+    return [
+        {"ex_date": d.isoformat(), "kind": kind, "purpose": purpose} for d, kind, purpose in rows
+    ]
+
+
 @router.get("/stocks/{symbol}")
 def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
     with con.cursor() as cursor:
@@ -77,11 +94,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         cursor.execute("SELECT * FROM metrics_latest WHERE symbol = ?", [symbol])
         row = cursor.fetchone()
         metrics = dict(zip([c[0] for c in cursor.description], row, strict=True)) if row else {}
-        actions = cursor.execute(
-            "SELECT ex_date, kind, ratio, amount FROM corporate_actions WHERE symbol = ?"
-            " ORDER BY ex_date DESC, kind",
-            [symbol],
-        ).fetchall()
+        actions = _corporate_actions(cursor, symbol)
 
     as_of = metrics.get("as_of")
     quote = quotes.get(con, [symbol]).get(symbol)
@@ -96,10 +109,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "stats": {f: metrics.get(f) for f in STAT_FIELDS},
         "returns": {label: metrics.get(f) for label, f in RETURN_FIELDS.items()},
         "signals": signals(metrics),
-        "corporate_actions": [
-            {"ex_date": d.isoformat(), "kind": kind, "ratio": ratio, "amount": amount}
-            for d, kind, ratio, amount in actions
-        ],
+        "corporate_actions": actions,
     }
 
 
@@ -119,20 +129,11 @@ def stock_bars(con: Con, symbol: str, range: Range = "1Y") -> dict:
             [LOOKBACK[range], symbol],
         ).fetchone()
         bars = read_bars(cursor, symbol, start, end) if end else []
-        actions = cursor.execute(
-            """
-            SELECT ex_date, kind, purpose FROM corporate_actions
-            WHERE symbol = ? ORDER BY ex_date DESC, kind, purpose LIMIT 10
-            """,
-            [symbol],
-        ).fetchall()
+        actions = _corporate_actions(cursor, symbol, limit=10)
 
     return {
         "symbol": symbol,
         "name": name,
         "bars": bars,
-        "corporate_actions": [
-            {"ex_date": ex_date, "kind": kind, "purpose": purpose}
-            for ex_date, kind, purpose in actions
-        ],
+        "corporate_actions": actions,
     }

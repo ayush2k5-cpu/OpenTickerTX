@@ -1,4 +1,6 @@
+from asyncio import to_thread
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -20,7 +22,14 @@ def create_app(
     *,
     quote_clock: Callable[[], datetime] = utc_now,
 ) -> FastAPI:
-    app = FastAPI(title="OpenTickerTX", version=__version__)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            await to_thread(app.state.quotes.close)
+
+    app = FastAPI(title="OpenTickerTX", version=__version__, lifespan=lifespan)
     app.state.con = con
     app.state.refresher = refresher or Refresher(con, NseMcpSource())
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)

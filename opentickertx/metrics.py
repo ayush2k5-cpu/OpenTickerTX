@@ -9,9 +9,6 @@ from math import log, sqrt
 from statistics import stdev
 
 TRADING_DAYS = 252
-# Backfill starts on a calendar date that may fall on a weekend, so a lookback target may sit a
-# few days before the first stored bar.
-LOOKBACK_SLACK_DAYS = 5
 CROSS_WINDOW = 10
 
 METRIC_COLUMNS = [
@@ -147,7 +144,11 @@ def months_back(d: date, months: int) -> date:
 
 
 def _covers(bars: list[dict], start: date) -> bool:
-    return bars[0]["date"] <= start + timedelta(days=LOOKBACK_SLACK_DAYS)
+    # Allow a calendar-date backfill to start on the next trading day while requiring
+    # near-complete history. Limit the allowance to 2% of the period and at most five days.
+    period_days = (bars[-1]["date"] - start).days
+    slack = max(1, min(5, period_days // 50))
+    return bars[0]["date"] <= start + timedelta(days=slack)
 
 
 def _close_on_or_before(bars: list[dict], target: date) -> float | None:

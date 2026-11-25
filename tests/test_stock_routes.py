@@ -37,6 +37,16 @@ def test_search_caps_results_and_handles_empty_or_literal_queries(client, seed):
     assert client.get("/api/search", params={"q": "_"}).json() == [{"symbol": "A_B", "name": "A_B"}]
 
 
+def test_search_excludes_index_symbol_and_name_matches(client, seed, con):
+    seed.instruments("NIFTY 50", "INDEX", "NIFTYCO")
+    con.execute("UPDATE instruments SET is_index = true WHERE symbol IN ('NIFTY 50', 'INDEX')")
+    con.execute("UPDATE instruments SET name = 'Nifty IT' WHERE symbol = 'INDEX'")
+
+    assert client.get("/api/search", params={"q": "nifty"}).json() == [
+        {"symbol": "NIFTYCO", "name": "NIFTYCO"}
+    ]
+
+
 DATES = [
     "2019-03-29",
     "2025-03-30",
@@ -96,9 +106,11 @@ def test_stock_detail_returns_stats_returns_signals_and_actions(client, seed, co
         price_vs_sma_200_pct=12.0,
         rsi_14=72.0,
     )
-    cols = "corporate_actions (symbol, ex_date, kind, ratio, amount, adjustment_factor)"
-    con.execute(f"INSERT INTO {cols} VALUES ('ABC', '2026-01-10', 'split', 2.0, NULL, 0.5)")
-    con.execute(f"INSERT INTO {cols} VALUES ('ABC', '2026-02-10', 'dividend', NULL, 5.0, NULL)")
+    con.execute("""
+        INSERT INTO corporate_actions VALUES
+            ('ABC', '2026-01-10', 'split', 2.0, NULL, 'Split 1:2', 0.5),
+            ('ABC', '2026-02-10', 'dividend', NULL, 5.0, 'Dividend', NULL)
+        """)
 
     data = client.get("/api/stocks/abc").json()
 
@@ -108,9 +120,12 @@ def test_stock_detail_returns_stats_returns_signals_and_actions(client, seed, co
     assert "Trading above its 200-day average (12.0% above)." in data["signals"]
     assert "RSI (14) is 72, in overbought territory." in data["signals"]
     assert data["corporate_actions"] == [
-        {"ex_date": "2026-02-10", "kind": "dividend", "ratio": None, "amount": 5.0},
-        {"ex_date": "2026-01-10", "kind": "split", "ratio": 2.0, "amount": None},
+        {"ex_date": "2026-02-10", "kind": "dividend", "purpose": "Dividend"},
+        {"ex_date": "2026-01-10", "kind": "split", "purpose": "Split 1:2"},
     ]
+    assert (
+        client.get("/api/stocks/abc/bars").json()["corporate_actions"] == data["corporate_actions"]
+    )
 
 
 def test_stock_detail_without_metrics_is_empty_and_unknown_is_404(client, seed):

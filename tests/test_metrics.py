@@ -90,6 +90,7 @@ def test_compute_metrics_on_a_long_rising_series():
     assert m["day_change_pct"] == pytest.approx((499 / 498 - 1) * 100)
     assert m["sma_20"] == 489.5
     assert m["return_1w"] == pytest.approx((499 / 492 - 1) * 100)
+    assert m["return_3m"] == pytest.approx((499 / 407 - 1) * 100)
     assert m["return_1y"] == pytest.approx((499 / 134 - 1) * 100)
     assert m["high_52w"] == 500.0 and m["low_52w"] == 133.0
     assert m["volume_spike_ratio"] == 1.0 and m["turnover"] == 5.0
@@ -108,6 +109,22 @@ def test_short_history_gives_nulls_not_wrong_numbers():
     ):  # fmt: skip
         assert m[field] is None, field
     assert compute_metrics([]) is None
+
+
+def test_three_sessions_do_not_cover_weekly_return():
+    bars = series(5, last=date(2026, 11, 17))
+    trading_bars = [bar for bar in bars if bar["date"].weekday() < 5]
+
+    assert len(trading_bars) == 3
+    assert compute_metrics(trading_bars)["return_1w"] is None
+
+
+def test_three_month_return_needs_more_than_three_months_minus_two_days():
+    last = date(2026, 11, 20)
+    start = months_back(last, 3) + timedelta(days=2)
+    bars = series((last - start).days + 1, last)
+
+    assert compute_metrics(bars)["return_3m"] is None
 
 
 def test_metrics_read_adjusted_bars(con, seed):
