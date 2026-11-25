@@ -401,16 +401,18 @@ class Refresher:
                 "INSERT OR IGNORE INTO instruments (symbol, name, is_index) VALUES (?, ?, TRUE)",
                 [(name, name) for name in INDEX_NAMES],
             )
-            cur.execute(
-                """
-                WITH listing AS (SELECT unnest(?::VARCHAR[]) AS symbol)
-                UPDATE instruments AS i
-                SET active = (i.symbol IN (SELECT symbol FROM listing))
-                WHERE NOT is_index
-                  AND active IS DISTINCT FROM (i.symbol IN (SELECT symbol FROM listing))
-                """,
-                [[i.symbol for i in listed]],
-            )
+            # An empty listing is a failed fetch, not a market with no stocks: keep the flags.
+            if listed:
+                cur.execute(
+                    """
+                    WITH listing AS (SELECT unnest(?::VARCHAR[]) AS symbol)
+                    UPDATE instruments AS i
+                    SET active = (i.symbol IN (SELECT symbol FROM listing))
+                    WHERE NOT is_index
+                      AND active IS DISTINCT FROM (i.symbol IN (SELECT symbol FROM listing))
+                    """,
+                    [[i.symbol for i in listed]],
+                )
             cur.execute("COMMIT")
         except Exception:
             cur.execute("ROLLBACK")

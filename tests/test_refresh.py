@@ -267,6 +267,17 @@ def test_empty_history_keeps_listed_symbol_active_and_retries_on_update(con, spy
     assert count(con, "BBB") == 10
 
 
+def test_empty_listing_does_not_deactivate_stored_stocks(con, spy):
+    r = refresher(con, spy)
+    assert r.run()
+    spy.list_instruments = lambda: []
+
+    r.run()
+
+    inactive = con.execute("SELECT count(*) FROM instruments WHERE NOT is_index AND NOT active")
+    assert inactive.fetchone() == (0,)
+
+
 def test_backfill_depth_is_clamped_to_the_source_window(con, spy):
     seen = []
     original = spy.fetch_bars
