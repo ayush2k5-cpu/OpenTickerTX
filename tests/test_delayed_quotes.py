@@ -1,11 +1,15 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from threading import Barrier, Event
 
 import pytest
 from fastapi.testclient import TestClient
 
+from opentickertx import quotes as quote_module
 from opentickertx.api import create_app
 from opentickertx.fake_source import FakeMarketSource
+from opentickertx.quotes import DelayedQuotes
 from opentickertx.refresh import Refresher
 from opentickertx.source import Quote
 
@@ -96,9 +100,50 @@ def test_watchlist_requests_quotes_only_for_price_rows(quote_api, seed):
     assert calls == []
 
     rows = client.get("/api/watchlist").json()
-    assert calls == [["AAA", "MISSING"]]
+    assert sorted(calls) == [["AAA"], ["MISSING"]]
     assert rows[0]["quote"]["label"] == "delayed"
     assert rows[1]["quote"]["label"] == "close"
     assert rows[1]["quote"]["price"] == 10
     assert client.get("/api/stocks/MISSING").json()["quote"] == rows[1]["quote"]
-    assert calls == [["AAA", "MISSING"]]
+    assert sorted(calls) == [["AAA"], ["MISSING"]]
+
+
+def test_quote_workers_return_completed_quotes_within_budget(con, monkeypatch):
+    now = datetime.fromisoformat("2026-11-20T04:30:00+00:00")
+    started = Barrier(5)
+    release = Event()
+    monkeypatch.setattr(quote_module, "FETCH_BUDGET_SECONDS", 2)
+
+    class QuoteSource(FakeMarketSource):
+        def fetch_quotes(self, symbols):
+            (symbol,) = symbols
+            if symbol != "CACHED":
+                started.wait(timeout=5)
+            if symbol == "SLOW":
+                if not release.wait(timeout=5):
+                    raise TimeoutError
+            if symbol == "FAILED":
+                raise ConnectionError
+            return [Quote(symbol, 55, 2.5, now)]
+
+    quotes = DelayedQuotes(QuoteSource(Path(__file__).parent / "fixtures"), lambda: now)
+
+    def get(symbols):
+        with con.cursor() as cursor:
+            return quotes.get(cursor, symbols)
+
+    try:
+        assert set(get(["CACHED"])) == {"CACHED"}
+        with ThreadPoolExecutor(max_workers=2) as requests:
+            result = requests.submit(get, ["AAA", "BBB", "FAILED", "SLOW"])
+            started.wait(timeout=5)
+            cached = requests.submit(get, ["CACHED"])
+            assert set(cached.result(timeout=1)) == {"CACHED"}
+            assert set(result.result(timeout=3)) == {"AAA", "BBB"}
+            assert (
+                con.execute("SELECT symbol FROM quotes_cache WHERE symbol = 'SLOW'").fetchall()
+                == []
+            )
+    finally:
+        release.set()
+        quotes.close()

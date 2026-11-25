@@ -33,7 +33,7 @@ type Detail = {
   stats: Record<string, number | null>;
   returns: Record<string, number | null>;
   signals: string[];
-  corporate_actions: { ex_date: string; kind: string; ratio: number | null; amount: number | null }[];
+  corporate_actions: CorporateAction[];
 };
 
 const plain = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });

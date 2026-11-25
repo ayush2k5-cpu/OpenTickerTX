@@ -1,18 +1,24 @@
+import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from threading import Lock
+from time import monotonic
 from typing import Literal
 
 import duckdb
 
+from opentickertx.nse_source import McpSessions
 from opentickertx.source import IST, MarketSource, Quote
 from opentickertx.store import read_bars
 
 CACHE_TTL = timedelta(seconds=60)
+FETCH_BUDGET_SECONDS = 20
 MAX_QUOTE_AGE = timedelta(minutes=3) + CACHE_TTL
 MARKET_OPEN = time(9, 15)
 MARKET_CLOSE = time(15, 30)
+logger = logging.getLogger(__name__)
 
 # NSE capital market circulars CMTR71775 and CMTR72260. Years without a calendar use closes.
 TRADING_HOLIDAYS = {
@@ -96,13 +102,18 @@ class DelayedQuotes:
         self._source = source
         self._clock = clock
         self._lock = Lock()
+        self._pool = ThreadPoolExecutor(max_workers=4)
+        self._sessions = McpSessions()
+
+    def close(self) -> None:
+        self._pool.shutdown(cancel_futures=True)
+        self._sessions.close()
 
     def get(self, con: duckdb.DuckDBPyConnection, symbols: list[str]) -> dict[str, Quote]:
-        if not symbols or not _market_open(self._clock()):
-            return {}
+        deadline = monotonic() + FETCH_BUDGET_SECONDS
         with self._lock:
             now = self._clock().astimezone(UTC)
-            if not _market_open(now):
+            if not symbols or not _market_open(now):
                 return {}
 
             # DuckDB TIMESTAMP columns store UTC without timezone information.
@@ -119,19 +130,25 @@ class DelayedQuotes:
                 symbol: Quote(symbol, price, change, stamp.replace(tzinfo=UTC)) if stamp else None
                 for symbol, price, change, stamp in rows
             }
-            missing = list(dict.fromkeys(symbol for symbol in symbols if symbol not in snapshots))
-            if missing:
-                received = {}
-                for quote in self._source.fetch_quotes(missing):
-                    stamp = quote.time
-                    if stamp.tzinfo is None:
-                        stamp = stamp.replace(tzinfo=IST)
-                    received[quote.symbol] = Quote(
-                        quote.symbol, quote.price, quote.change, stamp.astimezone(UTC)
-                    )
+        missing = dict.fromkeys(symbol for symbol in symbols if symbol not in snapshots)
+        if missing:
+            pending = {
+                self._pool.submit(self._sessions.run, self._fetch, symbol, deadline): symbol
+                for symbol in missing
+            }
+            done, unfinished = wait(pending, timeout=max(0, deadline - monotonic()))
+            for future in unfinished:
+                future.cancel()
+            received = {}
+            for future in done:
+                finished_at, quote = future.result()
+                if finished_at <= deadline:
+                    received[pending[future]] = quote
+            with self._lock:
                 now = self._clock().astimezone(UTC)
-                self._cache(con, missing, received, now)
-                snapshots.update((symbol, received.get(symbol)) for symbol in missing)
+                if received:
+                    self._cache(con, received, now, utc)
+            snapshots.update(received)
 
         if not _market_open(now):
             return {}
@@ -143,31 +160,49 @@ class DelayedQuotes:
             and _market_open(quote.time)
         }
 
+    def _fetch(self, symbol: str, deadline: float) -> tuple[float, Quote | None]:
+        if monotonic() < deadline:
+            try:
+                for quote in self._source.fetch_quotes([symbol]):
+                    if quote.symbol == symbol:
+                        stamp = quote.time
+                        if stamp.tzinfo is None:
+                            stamp = stamp.replace(tzinfo=IST)
+                        return monotonic(), Quote(
+                            symbol, quote.price, quote.change, stamp.astimezone(UTC)
+                        )
+            except Exception as exc:
+                logger.debug("Quote unavailable for %s: %s", symbol, exc)
+        return monotonic(), None
+
     @staticmethod
     def _cache(
         con: duckdb.DuckDBPyConnection,
-        symbols: list[str],
-        quotes: dict[str, Quote],
+        quotes: dict[str, Quote | None],
         now: datetime,
+        started: datetime,
     ) -> None:
-        rows = []
-        for symbol in symbols:
-            quote = quotes.get(symbol)
-            rows.append(
-                {
-                    "symbol": symbol,
-                    "price": quote.price if quote else None,
-                    "change": quote.change if quote else None,
-                    "quote_time": quote.time.replace(tzinfo=None) if quote else None,
-                }
-            )
+        rows = [
+            {
+                "symbol": symbol,
+                "price": quote.price if quote else None,
+                "change": quote.change if quote else None,
+                "quote_time": quote.time.replace(tzinfo=None) if quote else None,
+            }
+            for symbol, quote in quotes.items()
+        ]
         # A missing quote is cached too, so page requests do not repeatedly retry it.
         con.execute(
             """
-            INSERT OR REPLACE INTO quotes_cache (symbol, price, change, quote_time, fetched_at)
+            INSERT INTO quotes_cache (symbol, price, change, quote_time, fetched_at)
             SELECT q.symbol, q.price, q.change, q.quote_time, ?
             FROM unnest(?::STRUCT(symbol VARCHAR, price DOUBLE, change DOUBLE,
                                  quote_time TIMESTAMP)[]) AS snapshots(q)
+            ON CONFLICT (symbol) DO UPDATE SET price = excluded.price, change = excluded.change,
+                quote_time = excluded.quote_time, fetched_at = excluded.fetched_at
+            WHERE quotes_cache.fetched_at IS NULL OR quotes_cache.fetched_at < ?
+                OR excluded.quote_time >= quotes_cache.quote_time
+                OR (excluded.quote_time IS NOT NULL AND quotes_cache.quote_time IS NULL)
             """,
-            [now.replace(tzinfo=None), rows],
+            [now.replace(tzinfo=None), rows, started],
         )

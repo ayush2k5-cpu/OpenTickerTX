@@ -8,6 +8,7 @@ import string
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import date, datetime
 
 from opentickertx.source import IST, Bar, CorporateAction, Instrument, Quote
@@ -66,14 +67,21 @@ class _McpSession:
             raise NseError(f"{tool}: reply was not JSON") from e
 
     def close(self) -> None:
-        task, self._task = self._task, None
-        if task is None or task.done():
+        if self.closed:
             return
-        task.cancel()
+        task, self._task = self._task, None
         try:
-            self._loop.run_until_complete(asyncio.gather(task, return_exceptions=True))
+            if task is not None and not task.done():
+                task.cancel()
+                self._loop.run_until_complete(asyncio.gather(task, return_exceptions=True))
         except Exception as e:
             logger.debug("MCP session close failed: %s", e)
+        finally:
+            self._loop.close()
+
+    @property
+    def closed(self) -> bool:
+        return self._loop.is_closed()
 
     async def _call(self, tool: str, args: dict):
         if self._task is None or self._task.done():
@@ -109,27 +117,55 @@ class _McpSession:
                     waiting.set_exception(failure)
 
 
+class McpSessions:
+    """Own the MCP sessions used by an operation and its worker threads."""
+
+    def __init__(self):
+        self._sessions: dict[tuple[threading.Thread, str], _McpSession] = {}
+        self._lock = threading.Lock()
+
+    def run[**P, T](self, operation: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        token = _owner.set(self)
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            _owner.reset(token)
+
+    def call(self, url: str, tool: str, args: dict) -> dict:
+        key = (threading.current_thread(), url)
+        with self._lock:
+            session = self._sessions.get(key)
+            if session is None or session.closed:
+                session = self._sessions[key] = _McpSession(url)
+        return session.call(tool, args)
+
+    def close(self) -> None:
+        """Close this owner's sessions once its workers are idle or gone."""
+        with self._lock:
+            opened = list(self._sessions.values())
+            self._sessions.clear()
+        for session in opened:
+            session.close()
+
+
 _local = threading.local()
-_sessions: list[_McpSession] = []
-_sessions_lock = threading.Lock()
+_owner: ContextVar[McpSessions | None] = ContextVar("mcp_session_owner", default=None)
 
 
 def mcp_caller(url: str, tool: str, args: dict) -> dict:
-    sessions = _local.__dict__.setdefault("sessions", {})
-    if url not in sessions:
-        sessions[url] = _McpSession(url)
-        with _sessions_lock:
-            _sessions.append(sessions[url])
-    return sessions[url].call(tool, args)
+    owner = _owner.get()
+    if owner is None:
+        owner = getattr(_local, "sessions", None)
+        if owner is None:
+            owner = _local.sessions = McpSessions()
+    return owner.call(url, tool, args)
 
 
 def close_sessions() -> None:
-    """Close every open session; call once the worker threads are idle or gone."""
-    _local.__dict__.pop("sessions", None)
-    with _sessions_lock:
-        opened, _sessions[:] = list(_sessions), []
-    for session in opened:
-        session.close()
+    """Close the current operation's sessions, or the calling thread's own sessions."""
+    owner = _owner.get() or _local.__dict__.pop("sessions", None)
+    if owner is not None:
+        owner.close()
 
 
 class NseMcpSource:

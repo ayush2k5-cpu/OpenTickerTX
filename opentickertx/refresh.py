@@ -11,12 +11,14 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from datetime import date, datetime, timedelta
 
 import duckdb
 
 from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
 from opentickertx.mood import write_mood
+from opentickertx.nse_source import McpSessions
 from opentickertx.source import Bar, CorporateAction, MarketSource
 from opentickertx.store import read_bars, replace_corporate_actions
 
@@ -158,13 +160,17 @@ class Refresher:
             [now, kind],
         ).fetchone()[0]
         rows = 0
+        sessions = McpSessions()
         try:
             try:
-                rows, errors = self._refresh(cur)
+                rows, errors = sessions.run(self._refresh, cur)
             finally:
-                close = getattr(self._source, "close", None)
-                if close:
-                    close()
+                try:
+                    close = getattr(self._source, "close", None)
+                    if close:
+                        sessions.run(close)
+                finally:
+                    sessions.close()
             if not self._aborted:
                 self._write_metrics(cur)
                 write_mood(cur)
@@ -298,7 +304,7 @@ class Refresher:
             while items or pending:
                 p["total"] += len(items)
                 for label, fetch, apply in items:
-                    pending[pool.submit(self._attempt, fetch)] = (label, apply)
+                    pending[pool.submit(copy_context().run, self._attempt, fetch)] = (label, apply)
                 items = []
                 finished, _ = wait(pending, timeout=PROGRESS_SECONDS, return_when=FIRST_COMPLETED)
                 for f in finished:
