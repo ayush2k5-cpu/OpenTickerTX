@@ -105,7 +105,7 @@ class Refresher:
     def needs_backfill(self) -> bool:
         cur = self._con.cursor()
         row = cur.execute(
-            "SELECT count(*) FILTER (WHERE active AND NOT EXISTS"
+            "SELECT count(*) FILTER (WHERE active AND NOT history_checked AND NOT EXISTS"
             " (SELECT 1 FROM daily_bars b WHERE b.symbol = i.symbol)), count(*)"
             " FROM instruments i WHERE NOT is_index"
         ).fetchone()
@@ -159,7 +159,12 @@ class Refresher:
         ).fetchone()[0]
         rows = 0
         try:
-            rows, errors = self._refresh(cur)
+            try:
+                rows, errors = self._refresh(cur)
+            finally:
+                close = getattr(self._source, "close", None)
+                if close:
+                    close()
             if not self._aborted:
                 self._write_metrics(cur)
                 write_mood(cur)
@@ -260,7 +265,9 @@ class Refresher:
             def apply(result):
                 bars, actions = result
                 if actions is None:
-                    cur.execute("UPDATE instruments SET active = FALSE WHERE symbol = ?", [symbol])
+                    cur.execute(
+                        "UPDATE instruments SET history_checked = TRUE WHERE symbol = ?", [symbol]
+                    )
                 else:
                     write(bars, (symbol, action_start, actions))
 
@@ -318,9 +325,6 @@ class Refresher:
                 if time.monotonic() - last_report >= PROGRESS_SECONDS:
                     self._report()
                     last_report = time.monotonic()
-        close = getattr(self._source, "close", None)
-        if close:
-            close()
         self._report()
         self._summarize(state["failed"])
         return state["rows"], state["errors"]
@@ -384,16 +388,32 @@ class Refresher:
             raise
 
     def _sync_instruments(self, cur) -> None:
-        listed = cur.execute("SELECT count(*) FROM instruments WHERE NOT is_index").fetchone()[0]
-        if not listed:
-            for i in self._source.list_instruments():
-                cur.execute(
+        listed = self._source.list_instruments()
+        cur.execute("BEGIN")
+        try:
+            if listed:
+                cur.executemany(
                     "INSERT OR IGNORE INTO instruments"
                     " (symbol, isin, name, series, sector, is_index) VALUES (?, ?, ?, ?, ?, ?)",
-                    [i.symbol, i.isin, i.name, i.series, i.sector, i.is_index],
+                    [(i.symbol, i.isin, i.name, i.series, i.sector, i.is_index) for i in listed],
                 )
-        for name in INDEX_NAMES:
-            cur.execute(
+            cur.executemany(
                 "INSERT OR IGNORE INTO instruments (symbol, name, is_index) VALUES (?, ?, TRUE)",
-                [name, name],
+                [(name, name) for name in INDEX_NAMES],
             )
+            # An empty listing is a failed fetch, not a market with no stocks: keep the flags.
+            if listed:
+                cur.execute(
+                    """
+                    WITH listing AS (SELECT unnest(?::VARCHAR[]) AS symbol)
+                    UPDATE instruments AS i
+                    SET active = (i.symbol IN (SELECT symbol FROM listing))
+                    WHERE NOT is_index
+                      AND active IS DISTINCT FROM (i.symbol IN (SELECT symbol FROM listing))
+                    """,
+                    [[i.symbol for i in listed]],
+                )
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise

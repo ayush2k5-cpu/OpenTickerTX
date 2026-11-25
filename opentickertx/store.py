@@ -141,6 +141,9 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE quotes_cache ADD COLUMN fetched_at TIMESTAMP;
     """,
+    """
+    ALTER TABLE instruments ADD COLUMN history_checked BOOLEAN DEFAULT FALSE;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
