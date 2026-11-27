@@ -1,3 +1,4 @@
+import json
 from typing import Literal
 
 import duckdb
@@ -5,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from opentickertx.quotes import display_price
 from opentickertx.routes.deps import Con, Quotes
+from opentickertx.scores import CHECKS, PILLARS
 from opentickertx.signals import signals
 from opentickertx.store import read_bars
 
@@ -95,6 +97,53 @@ def _fundamentals(cursor, symbol: str) -> dict | None:
     return data
 
 
+def _scorecard(cursor, symbol: str) -> tuple[dict | None, dict | None]:
+    """Scorecard and Piotroski red flags from scores_latest; (None, None) without a score row."""
+    cursor.execute("SELECT * FROM scores_latest WHERE symbol = ?", [symbol])
+    row = cursor.fetchone()
+    if row is None:
+        return None, None
+    data = dict(zip([c[0] for c in cursor.description], row, strict=True))
+    details = json.loads(data["details"])
+    pillars = []
+    for pillar in PILLARS:
+        entry = {"id": pillar, "score": data[pillar]}
+        if pillar in details["pillars"]:
+            entry["inputs"] = details["pillars"][pillar]
+        elif pillar == "entry_point":
+            entry["inputs"] = [
+                {"id": key, "value": details["entry_point"]["values"][key], "subscore": sub}
+                for key, sub in details["entry_point"]["subscores"].items()
+            ]
+        pillars.append(entry)
+    scorecard = {
+        "overall": data["overall"],
+        "peer": {
+            "level": data["peer_level"],
+            "name": data["peer_group"],
+            "count": data["peer_count"],
+        },
+        "pillars": pillars,
+    }
+    checks = details["checks"]
+    red_flags = {
+        "healthy": data["piotroski_healthy"],
+        "checked": data["piotroski_checked"],
+        "total": len(CHECKS),
+        "score": data["red_flags"],
+        "checks": [
+            {
+                "id": key,
+                "status": "not_checked"
+                if checks[key] is None
+                else ("pass" if checks[key] else "fail"),
+            }
+            for key in CHECKS
+        ],
+    }
+    return scorecard, red_flags
+
+
 @router.get("/stocks/{symbol}")
 def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
     with con.cursor() as cursor:
@@ -110,6 +159,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         metrics = dict(zip([c[0] for c in cursor.description], row, strict=True)) if row else {}
         actions = _corporate_actions(cursor, symbol)
         fundamentals = _fundamentals(cursor, symbol)
+        scorecard, red_flags = _scorecard(cursor, symbol)
 
     as_of = metrics.get("as_of")
     quote = quotes.get(con, [symbol]).get(symbol)
@@ -126,6 +176,8 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "signals": signals(metrics),
         "corporate_actions": actions,
         "fundamentals": fundamentals,
+        "scorecard": scorecard,
+        "red_flags": red_flags,
     }
 
 

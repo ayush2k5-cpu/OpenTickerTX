@@ -82,6 +82,7 @@ def test_watchlist_returns_latest_metrics_and_keeps_rows_without_metrics(client,
         "last_close": 110,
         "day_change_pct": -1.25,
         "position_52w_pct": 25,
+        "score": None,
         "quote": {
             "label": "close",
             "price": 110,

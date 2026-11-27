@@ -16,6 +16,7 @@ class WatchlistRow(BaseModel):
     last_close: float | None
     day_change_pct: float | None
     position_52w_pct: float | None
+    score: float | None = None
     quote: DisplayPrice | None
 
 
@@ -35,10 +36,12 @@ def list_watchlist(con: Con, quotes: Quotes, include_quotes: bool = True) -> lis
             CASE WHEN m.last_close IS NOT NULL AND m.high_52w > m.low_52w
                 THEN greatest(0, least(100,
                     100 * (m.last_close - m.low_52w) / (m.high_52w - m.low_52w)))
-            END
+            END,
+            s.overall
         FROM watchlist w
         LEFT JOIN instruments i USING (symbol)
         LEFT JOIN metrics_latest m USING (symbol)
+        LEFT JOIN scores_latest s USING (symbol)
         ORDER BY w.position, w.added_at, w.symbol
         """
     ).fetchall()
@@ -50,11 +53,12 @@ def list_watchlist(con: Con, quotes: Quotes, include_quotes: bool = True) -> lis
             last_close=close,
             day_change_pct=change,
             position_52w_pct=position,
+            score=score,
             quote=display_price(con, symbol, snapshots.get(symbol), close, change)
             if include_quotes
             else None,
         )
-        for symbol, name, close, change, position in rows
+        for symbol, name, close, change, position, score in rows
     ]
 
 

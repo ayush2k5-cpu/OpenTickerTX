@@ -19,6 +19,7 @@ import duckdb
 from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
 from opentickertx.mood import write_mood
 from opentickertx.nse_source import McpSessions
+from opentickertx.scores import write_scores
 from opentickertx.source import Bar, CorporateAction, MarketSource
 from opentickertx.store import read_bars, replace_corporate_actions
 
@@ -174,6 +175,7 @@ class Refresher:
             if not self._aborted:
                 self._write_metrics(cur)
                 write_mood(cur)
+                write_scores(cur)
             status = "failed" if errors else "success"
             error = None
             if errors:

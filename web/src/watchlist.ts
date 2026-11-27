@@ -6,6 +6,7 @@ export type WatchlistRow = {
   last_close: number | null;
   day_change_pct: number | null;
   position_52w_pct: number | null;
+  score: number | null;
   quote: DisplayPrice | null;
 };
 
