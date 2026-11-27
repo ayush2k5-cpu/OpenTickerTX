@@ -151,6 +151,51 @@ MIGRATIONS: list[str] = [
     );
     INSERT INTO app_settings VALUES ('fetch_universes', 'unset');
     """,
+    """
+    CREATE TABLE fundamental_periods (
+        symbol VARCHAR,
+        period_end DATE,
+        period_type VARCHAR,
+        financial_currency VARCHAR,
+        revenue DOUBLE,
+        gross_profit DOUBLE,
+        operating_income DOUBLE,
+        ebit DOUBLE,
+        net_income DOUBLE,
+        eps DOUBLE,
+        total_assets DOUBLE,
+        total_debt DOUBLE,
+        current_assets DOUBLE,
+        current_liabilities DOUBLE,
+        equity DOUBLE,
+        shares DOUBLE,
+        operating_cash_flow DOUBLE,
+        PRIMARY KEY (symbol, period_end, period_type)
+    );
+    CREATE TABLE fundamentals_latest (
+        symbol VARCHAR PRIMARY KEY,
+        fetched_at TIMESTAMP,
+        latest_period DATE,
+        financial_currency VARCHAR,
+        market_cap DOUBLE,
+        pe DOUBLE,
+        pb DOUBLE,
+        ev_ebitda DOUBLE,
+        dividend_yield DOUBLE,
+        yf_sector VARCHAR,
+        yf_industry VARCHAR,
+        revenue_growth_1y DOUBLE,
+        revenue_cagr_3y DOUBLE,
+        eps_growth_1y DOUBLE,
+        eps_cagr_3y DOUBLE,
+        net_profit_growth_1y DOUBLE,
+        roe DOUBLE,
+        roce DOUBLE,
+        net_margin DOUBLE,
+        operating_margin DOUBLE,
+        debt_to_equity DOUBLE
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

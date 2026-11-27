@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/screener")
 
 @router.get("/fields")
 def screener_fields() -> list[dict]:
-    return [asdict(f) for f in FIELDS]
+    return [{k: v for k, v in asdict(f).items() if k != "sql"} for f in FIELDS]
 
 
 @router.get("/universes")

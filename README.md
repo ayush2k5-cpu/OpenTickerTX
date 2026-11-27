@@ -61,6 +61,16 @@ To load lists manually, leave automatic downloads off and put any of `ind_nifty5
 
 From the command line, run `opentickertx --fetch-universes on` or `opentickertx --fetch-universes off` to save the choice and exit.
 
+### Update Fundamentals
+
+Company fundamentals (statements, valuation and profitability ratios) cover the Nifty 500 and come from `yfinance`. They change only when results come out, so refresh them once a week:
+
+```bash
+opentickertx update --fundamentals
+```
+
+The first app start pulls them in the background once the Nifty 500 list is loaded (about 10 minutes). A rerun skips stocks fetched in the last 6 days, so a stopped run picks up where it left off, and a failed stock keeps its old numbers. Plain `opentickertx update` stays prices only.
+
 ---
 
 ## Daily Scheduling
@@ -91,6 +101,18 @@ On systems with `cron`, edit your crontab using `crontab -e` and add the followi
 ```
 
 *(If your machine runs on UTC, schedule for `13:00 UTC`: `0 13 * * 1-5 ...`)*
+
+### Weekly Fundamentals
+
+Add a second job once a week, for example Saturday morning:
+
+```cmd
+schtasks /create /tn "OpenTickerTX_WeeklyFundamentals" /tr "\"%USERPROFILE%\.venv\Scripts\opentickertx.exe\" update --fundamentals" /sc weekly /d SAT /st 09:00
+```
+
+```cron
+0 9 * * 6 /path/to/venv/bin/opentickertx update --fundamentals >> /path/to/.opentickertx/fundamentals.log 2>&1
+```
 
 ---
 
@@ -145,6 +167,7 @@ This repository ships **no NSE market data**. Each user fetches data directly on
   - [NSE India MCP](https://mcp.nseindia.in/)
   - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
   - [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use) (index members and company names, see `docs/DataSources.md`)
+  - `yfinance` (fundamentals): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
 
 ---
 

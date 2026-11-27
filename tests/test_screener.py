@@ -22,8 +22,16 @@ def symbols(response):
 def test_fields_registry_lists_grouped_described_fields(client):
     fields = client.get("/api/screener/fields").json()
 
-    assert 20 <= len(fields) <= 22
-    assert {f["group"] for f in fields} == {"price", "volume", "technical"}
+    assert 35 <= len(fields) <= 37
+    assert {f["group"] for f in fields} == {
+        "price",
+        "volume",
+        "technical",
+        "valuation",
+        "growth",
+        "profitability",
+    }
+    assert all("sql" not in f for f in fields)
     assert all(
         f["label"] and f["description"] and f["type"] in ("number", "boolean") for f in fields
     )

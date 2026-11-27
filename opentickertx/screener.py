@@ -13,19 +13,33 @@ from pydantic import BaseModel, ConfigDict, Field
 from opentickertx.settings import get_fetch_universes
 from opentickertx.universes import INDEX_NAME_BY_ID, INDEXES
 
+Group = Literal["price", "volume", "technical", "valuation", "growth", "profitability"]
+
 
 @dataclass(frozen=True)
 class ScreenField:
     id: str
     label: str
-    group: Literal["price", "volume", "technical"]
+    group: Group
     type: Literal["number", "boolean"]
     unit: str
     description: str
+    # SQL expression over the m (metrics_latest) or f (fundamentals_latest) alias. Fundamentals
+    # are stored as fractions; percent fields scale them so users type 15 for 15 percent.
+    sql: str = ""
+
+    @property
+    def column(self) -> str:
+        return self.sql or f"m.{self.id}"
 
 
 def _f(id, label, group, unit, description, type="number") -> ScreenField:
     return ScreenField(id, label, group, type, unit, description)
+
+
+def _fund(id, label, group, unit, description, scale: float = 1) -> ScreenField:
+    sql = f"f.{id}" if scale == 1 else f"(f.{id} * {scale:g})"
+    return ScreenField(id, label, group, "number", unit, description, sql)
 
 
 FIELDS: list[ScreenField] = [
@@ -137,6 +151,125 @@ FIELDS: list[ScreenField] = [
         "boolean",
     ),
 ]
+FIELDS += [
+    _fund(
+        "market_cap",
+        "Market cap",
+        "valuation",
+        "INR crore",
+        "Total value of all the company's shares, in crore rupees.",
+        1e-7,
+    ),
+    _fund(
+        "pe",
+        "P/E",
+        "valuation",
+        "x",
+        "Price divided by yearly earnings per share: how many years of profit the price pays for.",
+    ),
+    _fund(
+        "pb",
+        "P/B",
+        "valuation",
+        "x",
+        "Price divided by book value per share: 1 means the price equals the company's net assets.",
+    ),
+    _fund(
+        "ev_ebitda",
+        "EV/EBITDA",
+        "valuation",
+        "x",
+        "Company value including debt, divided by operating earnings. Not given for banks.",
+    ),
+    _fund(
+        "dividend_yield",
+        "Dividend yield",
+        "valuation",
+        "%",
+        "Yearly dividend as a percent of the share price.",
+        100,
+    ),
+    _fund(
+        "revenue_growth_1y",
+        "Revenue growth (1y)",
+        "growth",
+        "%",
+        "How much yearly revenue grew in the latest financial year.",
+        100,
+    ),
+    _fund(
+        "revenue_cagr_3y",
+        "Revenue growth (3y a year)",
+        "growth",
+        "%",
+        "Average yearly revenue growth over the last three financial years.",
+        100,
+    ),
+    _fund(
+        "eps_growth_1y",
+        "EPS growth (1y)",
+        "growth",
+        "%",
+        "How much earnings per share grew in the latest financial year.",
+        100,
+    ),
+    _fund(
+        "eps_cagr_3y",
+        "EPS growth (3y a year)",
+        "growth",
+        "%",
+        "Average yearly growth in earnings per share over the last three financial years.",
+        100,
+    ),
+    _fund(
+        "net_profit_growth_1y",
+        "Profit growth (1y)",
+        "growth",
+        "%",
+        "How much net profit grew in the latest financial year.",
+        100,
+    ),
+    _fund(
+        "roe",
+        "ROE",
+        "profitability",
+        "%",
+        "Return on equity: yearly profit as a percent of the shareholders' money in the business.",
+        100,
+    ),
+    _fund(
+        "roce",
+        "ROCE",
+        "profitability",
+        "%",
+        "Return on capital employed: operating profit per rupee of long-term capital."
+        " Not given for banks.",
+        100,
+    ),
+    _fund(
+        "net_margin",
+        "Net margin",
+        "profitability",
+        "%",
+        "Net profit as a percent of revenue: what the company keeps from each rupee of sales.",
+        100,
+    ),
+    _fund(
+        "operating_margin",
+        "Operating margin",
+        "profitability",
+        "%",
+        "Operating profit as a percent of revenue, before interest and tax. Not given for banks.",
+        100,
+    ),
+    _fund(
+        "debt_to_equity",
+        "Debt to equity",
+        "profitability",
+        "x",
+        "Total debt divided by shareholders' money; above 1 means more debt than equity.",
+    ),
+]
 FIELD_BY_ID = {f.id: f for f in FIELDS}
 
 DEFAULT_COLUMNS = ["last_close", "day_change_pct"]
@@ -195,7 +328,7 @@ def _where(universe: str, conditions: list[Condition]) -> tuple[str, list[float 
         field = FIELD_BY_ID.get(c.field)
         if field is None:
             raise ScreenError(f"Unknown field: {c.field[:40]!r}")
-        col = f"m.{field.id}"
+        col = field.column
         if c.op == "is_true":
             if field.type != "boolean":
                 raise ScreenError(f"{field.id} is not a yes/no field")
@@ -228,13 +361,17 @@ def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> 
         elif sort.field in FIELD_BY_ID:
             if sort.field not in columns:
                 columns.append(sort.field)
-            order = f"m.{sort.field} {'ASC' if sort.ascending else 'DESC'} NULLS LAST, i.symbol"
+            direction = "ASC" if sort.ascending else "DESC"
+            order = f"{FIELD_BY_ID[sort.field].column} {direction} NULLS LAST, i.symbol"
         else:
             raise ScreenError(f"Unknown sort field: {sort.field[:40]!r}")
 
-    source = "FROM instruments i JOIN metrics_latest m USING (symbol)"
+    source = (
+        "FROM instruments i JOIN metrics_latest m USING (symbol)"
+        " LEFT JOIN fundamentals_latest f USING (symbol)"
+    )
     count = con.execute(f"SELECT count(*) {source} WHERE {where}", params).fetchone()[0]
-    select = ", ".join(["i.symbol", "i.name", *(f"m.{c}" for c in columns)])
+    select = ", ".join(["i.symbol", "i.name", *(FIELD_BY_ID[c].column for c in columns)])
     rows = con.execute(
         f"SELECT {select} {source} WHERE {where} ORDER BY {order} LIMIT ?",
         [*params, definition.limit],

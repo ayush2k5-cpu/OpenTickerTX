@@ -34,6 +34,9 @@ const GROUPS = [
   { id: "price", label: "Price" },
   { id: "volume", label: "Volume" },
   { id: "technical", label: "Technical" },
+  { id: "valuation", label: "Valuation" },
+  { id: "growth", label: "Growth" },
+  { id: "profitability", label: "Profitability" },
 ] as const;
 const DEBOUNCE_MS = 300;
 

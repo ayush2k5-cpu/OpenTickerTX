@@ -81,6 +81,20 @@ def _corporate_actions(
     ]
 
 
+def _fundamentals(cursor, symbol: str) -> dict | None:
+    """Stored fundamentals as fractions and plain numbers, or None when the stock has none."""
+    cursor.execute("SELECT * FROM fundamentals_latest WHERE symbol = ?", [symbol])
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    data = dict(zip([c[0] for c in cursor.description], row, strict=True))
+    data.pop("symbol")
+    for key in ("fetched_at", "latest_period"):
+        if data[key] is not None:
+            data[key] = data[key].isoformat()
+    return data
+
+
 @router.get("/stocks/{symbol}")
 def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
     with con.cursor() as cursor:
@@ -95,6 +109,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         row = cursor.fetchone()
         metrics = dict(zip([c[0] for c in cursor.description], row, strict=True)) if row else {}
         actions = _corporate_actions(cursor, symbol)
+        fundamentals = _fundamentals(cursor, symbol)
 
     as_of = metrics.get("as_of")
     quote = quotes.get(con, [symbol]).get(symbol)
@@ -110,6 +125,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "returns": {label: metrics.get(f) for label, f in RETURN_FIELDS.items()},
         "signals": signals(metrics),
         "corporate_actions": actions,
+        "fundamentals": fundamentals,
     }
 
 

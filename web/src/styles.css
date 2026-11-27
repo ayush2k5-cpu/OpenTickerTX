@@ -753,6 +753,36 @@ select {
 .stock-signals ul { margin: 0; padding-left: 1.1em; display: grid; gap: var(--space-2); }
 .stock-signals-note { font-size: var(--type-sm); opacity: 0.75; }
 
+/* Fundamentals: three hairline stat groups side by side on wide screens. */
+.stock-fundamentals { display: grid; gap: var(--space-3); }
+.stock-fundamentals-fresh { margin: 0; font-size: var(--type-sm); }
+
+.stock-fundamentals-groups {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 64rem) {
+  .stock-fundamentals-groups { grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
+}
+
+.stock-fundamentals-group {
+  margin: 0 0 var(--space-1);
+  font-size: var(--type-sm);
+  font-weight: 700;
+}
+
+.stock-fundamentals .stock-stats { grid-template-columns: 1fr; }
+
+.stock-fundamentals .stock-stats div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.stock-fundamentals .stock-stats dd { font-size: var(--type-base); }
+
 /* Corporate actions: a hairline list. */
 .stock-actions ul {
   margin: 0;
