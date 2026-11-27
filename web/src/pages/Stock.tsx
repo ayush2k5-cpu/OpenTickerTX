@@ -5,6 +5,7 @@ import { QuoteLabel, type DisplayPrice } from "../QuoteLabel";
 import SplitFlapText from "../vendor/react-bits/SplitFlapText";
 import { Change, State, Tile } from "../ui";
 import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
+import { currencyNote, freshness, fundamentalsGroups, type Fundamentals } from "../fundamentals";
 import StockChart, { type Bar } from "./StockChart";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
@@ -26,6 +27,7 @@ type Detail = {
   returns: Record<string, number | null>;
   signals: string[];
   corporate_actions: CorporateAction[];
+  fundamentals: Fundamentals | null;
 };
 
 const price = rupee;
@@ -66,6 +68,41 @@ function KeyStats({ stats }: { stats: Detail["stats"] }) {
           );
         })}
       </dl>
+    </section>
+  );
+}
+
+/** Company numbers in three hairline groups; stocks outside the Nifty 500 say so plainly. */
+function FundamentalsBlock({ fundamentals }: { fundamentals: Fundamentals | null }) {
+  if (!fundamentals) {
+    return (
+      <section className="stock-fundamentals" aria-labelledby="stock-fundamentals-heading">
+        <h2 id="stock-fundamentals-heading" className="section-head">Fundamentals</h2>
+        <p className="muted">No fundamentals for this stock. They cover Nifty 500 companies only.</p>
+      </section>
+    );
+  }
+  const note = currencyNote(fundamentals);
+  return (
+    <section className="stock-fundamentals" aria-labelledby="stock-fundamentals-heading">
+      <h2 id="stock-fundamentals-heading" className="section-head">Fundamentals</h2>
+      <p className="muted stock-fundamentals-fresh">{freshness(fundamentals)}</p>
+      <div className="stock-fundamentals-groups">
+        {fundamentalsGroups(fundamentals).map((group) => (
+          <div key={group.label}>
+            <h3 className="stock-fundamentals-group">{group.label}</h3>
+            <dl className="stock-stats">
+              {group.rows.map((row) => (
+                <div key={row.key}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      {note && <p className="muted">{note}</p>}
     </section>
   );
 }
@@ -264,6 +301,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           <Signals signals={detail.signals} />
         </div>
       )}
+      {detail && <FundamentalsBlock fundamentals={detail.fundamentals ?? null} />}
       {error && !stock && <State kind="error">{error}</State>}
       {stock && (
         <section className="stock-actions" aria-labelledby="stock-actions-heading">

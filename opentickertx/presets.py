@@ -67,4 +67,39 @@ PRESETS: list[Preset] = [
             ],
         ),
     ),
+    Preset(
+        name="Cash Machines",
+        description="Serious earners: ROE above 20%, net margin above 15%, debt below equity.",
+        definition=ScreenDefinition(
+            universe="nifty500",
+            conditions=[
+                {"field": "roe", "op": "gt", "value": 20.0},
+                {"field": "net_margin", "op": "gt", "value": 15.0},
+                {"field": "debt_to_equity", "op": "lt", "value": 1.0},
+            ],
+        ),
+    ),
+    Preset(
+        name="Growth Rockets",
+        description="Fast growers: revenue and EPS both up more than 20% a year over 3 years.",
+        definition=ScreenDefinition(
+            universe="nifty500",
+            conditions=[
+                {"field": "revenue_cagr_3y", "op": "gt", "value": 20.0},
+                {"field": "eps_cagr_3y", "op": "gt", "value": 20.0},
+            ],
+        ),
+    ),
+    Preset(
+        name="Bargain Bin",
+        description="Cheap and still profitable: P/E under 15, P/B under 2, ROE above 12%.",
+        definition=ScreenDefinition(
+            universe="nifty500",
+            conditions=[
+                {"field": "pe", "op": "lt", "value": 15.0},
+                {"field": "pb", "op": "lt", "value": 2.0},
+                {"field": "roe", "op": "gt", "value": 12.0},
+            ],
+        ),
+    ),
 ]

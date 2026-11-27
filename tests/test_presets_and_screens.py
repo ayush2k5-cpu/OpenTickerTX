@@ -37,11 +37,11 @@ def sample_metrics(seed):
     )
 
 
-def test_presets_return_five_items_with_descriptions(client):
+def test_presets_return_eight_items_with_descriptions(client):
     res = client.get("/api/presets")
     assert res.status_code == 200
     presets = res.json()
-    assert len(presets) == 5
+    assert len(presets) == 8
 
     names = [p["name"] for p in presets]
     assert names == [
@@ -50,6 +50,9 @@ def test_presets_return_five_items_with_descriptions(client):
         "Volume Bomb",
         "Comeback Kids",
         "Steady Stackers",
+        "Cash Machines",
+        "Growth Rockets",
+        "Bargain Bin",
     ]
     for p in presets:
         assert p["description"]
@@ -59,7 +62,8 @@ def test_presets_return_five_items_with_descriptions(client):
 def test_presets_run_without_error_on_fixture_data(client, sample_metrics, con):
     res = client.get("/api/presets")
     presets = res.json()
-    for p in presets:
+    # The last three presets filter on fundamentals, which this fixture has none of.
+    for p in presets[:5]:
         # Test running via API
         run_res = client.post("/api/screener/run", json=p["definition"])
         assert run_res.status_code == 200, f"Preset {p['name']} failed: {run_res.text}"

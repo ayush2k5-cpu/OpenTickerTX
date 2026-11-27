@@ -10,11 +10,13 @@ import uvicorn
 
 from opentickertx.api import create_app
 from opentickertx.config import Config, load_config
+from opentickertx.fundamentals import FundamentalsRefresher
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.refresh import Refresher
 from opentickertx.settings import get_fetch_universes, set_fetch_universes
 from opentickertx.store import open_store
 from opentickertx.universes import refresh_universes
+from opentickertx.yfinance_source import YFinanceSource
 
 HOST = "127.0.0.1"
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -41,6 +43,17 @@ def make_refresher(config: Config, con) -> Refresher:
     return Refresher(con, NseMcpSource(), config.backfill_years, config.workers)
 
 
+def make_fundamentals(con) -> FundamentalsRefresher:
+    return FundamentalsRefresher(con, YFinanceSource())
+
+
+def start_fundamentals_if_empty(con) -> None:
+    fundamentals = make_fundamentals(con)
+    if fundamentals.needs_backfill():
+        print("Fetching Nifty 500 fundamentals in the background (about 10 minutes).")
+        fundamentals.start_background()
+
+
 def load_universes(con, data_dir: Path) -> None:
     """Index members and company names; a failure keeps the old data and never stops the app."""
     try:
@@ -65,6 +78,8 @@ def start(port: int, open_browser: bool) -> None:
                 or not cur.execute("SELECT 1 FROM index_members LIMIT 1").fetchone()
             ):
                 load_universes(cur, config.data_dir)
+        # Fundamentals cover the stored Nifty 500 list, so they start once the lists are in.
+        start_fundamentals_if_empty(con)
 
     if get_fetch_universes(con) == "on":
         threading.Thread(target=load_startup_universes, daemon=True).start()
@@ -78,6 +93,15 @@ def start(port: int, open_browser: bool) -> None:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
     print(f"Data folder: {config.data_dir}\nServing {url}")
     uvicorn.run(app, host=HOST, port=port)
+
+
+def update_fundamentals() -> None:
+    config = load_config()
+    con = open_store(config.db_path)
+    fundamentals = make_fundamentals(con)
+    if not fundamentals.run():
+        sys.exit(f"Fundamentals update failed: {fundamentals.last_error()}\nOld data was kept.")
+    print("Fundamentals update finished.")
 
 
 def update() -> None:
@@ -100,7 +124,12 @@ def main(argv: list[str] | None = None) -> None:
     start_p = sub.add_parser("start", help="serve the app and open the browser")
     start_p.add_argument("--port", type=int, default=8000)
     start_p.add_argument("--no-browser", action="store_true")
-    sub.add_parser("update", help="fetch new data since the last run")
+    update_p = sub.add_parser("update", help="fetch new data since the last run")
+    update_p.add_argument(
+        "--fundamentals",
+        action="store_true",
+        help="fetch Nifty 500 fundamentals instead of prices (run weekly)",
+    )
     args = parser.parse_args(argv)
 
     if args.fetch_universes is not None:
@@ -110,6 +139,8 @@ def main(argv: list[str] | None = None) -> None:
             set_fetch_universes(con, args.fetch_universes)
     elif args.command == "start":
         start(args.port, not args.no_browser)
+    elif args.command == "update" and args.fundamentals:
+        update_fundamentals()
     elif args.command == "update":
         update()
     else:
