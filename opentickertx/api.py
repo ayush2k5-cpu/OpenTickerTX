@@ -3,6 +3,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 
 import duckdb
 from fastapi import FastAPI
@@ -31,6 +32,7 @@ def create_app(
 
     app = FastAPI(title="OpenTickerTX", version=__version__, lifespan=lifespan)
     app.state.con = con
+    app.state.universe_lock = Lock()
     app.state.refresher = refresher or Refresher(con, NseMcpSource())
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
     for router in ROUTERS:

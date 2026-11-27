@@ -18,7 +18,7 @@ def test_unknown_api_path_is_404_json(client):
 
 
 def test_ui_paths_return_index(client):
-    for path in ("/", "/screener", "/watchlist", "/stock/RELIANCE"):
+    for path in ("/", "/screener", "/watchlist", "/settings", "/stock/RELIANCE"):
         r = client.get(path)
         assert r.status_code == 200
         assert "OpenTickerTX UI" in r.text

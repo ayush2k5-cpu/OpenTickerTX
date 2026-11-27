@@ -1,7 +1,7 @@
 """Index members and company names from the Nifty Indices constituent files.
 
 A separate adapter from the NSE MCP one: the NSE MCP has no constituent or name tool. All
-files are fetched first and written in one transaction, so a failed fetch keeps the old data.
+files are read first and written in one transaction, so a failed load keeps the old data.
 Terms and the decision to fetch are recorded in docs/DataSources.md.
 """
 
@@ -11,8 +11,11 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 import duckdb
+
+from opentickertx.settings import get_fetch_universes
 
 BASE_URL = "https://www.niftyindices.com/IndexConstituent/"
 
@@ -60,11 +63,27 @@ def parse_constituents(text: str) -> list[Constituent]:
 
 def refresh_universes(
     con: duckdb.DuckDBPyConnection,
-    fetch: Callable[[str], str] = fetch_csv,
+    fetch: Callable[[str], str] | None = None,
     today: Callable[[], date] = date.today,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, int]:
     """Store members per index with an as-of date and fill instrument names. Returns counts."""
-    loaded = [(name, parse_constituents(fetch(BASE_URL + file))) for _, name, file in INDEXES]
+    if get_fetch_universes(con) == "on":
+        fetch = fetch or fetch_csv
+        loaded = [(name, parse_constituents(fetch(BASE_URL + file))) for _, name, file in INDEXES]
+    else:
+        loaded = []
+        if data_dir is not None:
+            for _, name, file in INDEXES:
+                try:
+                    contents = (data_dir / file).read_text(encoding="utf-8-sig")
+                except FileNotFoundError:
+                    continue
+                loaded.append((name, parse_constituents(contents)))
+    if not loaded:
+        return {}
+
     as_of = today()
     con.execute("BEGIN")
     try:
@@ -74,11 +93,13 @@ def refresh_universes(
                 "INSERT INTO index_members VALUES (?, ?, ?)",
                 [(name, c.symbol, as_of) for c in rows],
             )
-            con.executemany(
-                "UPDATE instruments SET name = ?, isin = coalesce(isin, ?),"
-                " sector = coalesce(sector, ?) WHERE symbol = ? AND NOT is_index",
-                [(c.name, c.isin, c.industry, c.symbol) for c in rows if c.name],
-            )
+            names = [(c.name, c.isin, c.industry, c.symbol) for c in rows if c.name]
+            if names:
+                con.executemany(
+                    "UPDATE instruments SET name = ?, isin = coalesce(isin, ?),"
+                    " sector = coalesce(sector, ?) WHERE symbol = ? AND NOT is_index",
+                    names,
+                )
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")

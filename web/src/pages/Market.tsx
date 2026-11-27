@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { formatAsOf } from "../format";
 import { countShort, percentChange, plain, rupeeShort } from "../numbers";
+import UniverseSettings from "../UniverseSettings";
 import CountUp from "../vendor/react-bits/CountUp";
 import LogoLoop, { type LogoItem } from "../vendor/react-bits/LogoLoop";
 import SplitFlapText from "../vendor/react-bits/SplitFlapText";
@@ -247,6 +248,7 @@ export default function Market() {
         <h1>Market overview</h1>
         {data && <p className="muted"><time>{formatAsOf(data.as_of)}</time></p>}
       </header>
+      <UniverseSettings prompt />
       {failed && <State kind="error">Market overview is unavailable.</State>}
       {!data && !failed && <State kind="loading">Loading market overview…</State>}
       {data && <>

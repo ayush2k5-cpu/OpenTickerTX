@@ -144,6 +144,13 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE instruments ADD COLUMN history_checked BOOLEAN DEFAULT FALSE;
     """,
+    """
+    CREATE TABLE app_settings (
+        key VARCHAR PRIMARY KEY,
+        value VARCHAR NOT NULL
+    );
+    INSERT INTO app_settings VALUES ('fetch_universes', 'unset');
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

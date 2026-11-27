@@ -12,6 +12,7 @@ from opentickertx.api import create_app
 from opentickertx.config import Config, load_config
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.refresh import Refresher
+from opentickertx.settings import get_fetch_universes, set_fetch_universes
 from opentickertx.store import open_store
 from opentickertx.universes import refresh_universes
 
@@ -40,11 +41,12 @@ def make_refresher(config: Config, con) -> Refresher:
     return Refresher(con, NseMcpSource(), config.backfill_years, config.workers)
 
 
-def load_universes(con) -> None:
+def load_universes(con, data_dir: Path) -> None:
     """Index members and company names; a failure keeps the old data and never stops the app."""
     try:
-        counts = refresh_universes(con)
-        print("Index members loaded: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+        counts = refresh_universes(con, data_dir=data_dir)
+        if counts:
+            print("Index members loaded: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     except Exception as e:
         print(f"Could not load index members ({e}). The 'all' and watchlist universes still work.")
 
@@ -54,16 +56,28 @@ def start(port: int, open_browser: bool) -> None:
     dist = ensure_ui_built()
     con = open_store(config.db_path)
     refresher = make_refresher(config, con)
+    app = create_app(con, dist, refresher)
+
+    def load_startup_universes() -> None:
+        with app.state.universe_lock, con.cursor() as cur:
+            if (
+                get_fetch_universes(cur) != "on"
+                or not cur.execute("SELECT 1 FROM index_members LIMIT 1").fetchone()
+            ):
+                load_universes(cur, config.data_dir)
+
+    if get_fetch_universes(con) == "on":
+        threading.Thread(target=load_startup_universes, daemon=True).start()
+    else:
+        load_startup_universes()
     if refresher.needs_backfill():
         print("Fetching price history in the background. The app stays usable meanwhile.")
         refresher.start_background()
-    if not con.execute("SELECT count(*) FROM index_members").fetchone()[0]:
-        threading.Thread(target=load_universes, args=(con.cursor(),), daemon=True).start()
     url = f"http://{HOST}:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
     print(f"Data folder: {config.data_dir}\nServing {url}")
-    uvicorn.run(create_app(con, dist, refresher), host=HOST, port=port)
+    uvicorn.run(app, host=HOST, port=port)
 
 
 def update() -> None:
@@ -73,23 +87,33 @@ def update() -> None:
     if not refresher.run():
         error = refresher.status()["last_error"]
         sys.exit(f"Update failed: {error}\nYour existing data was kept.")
-    load_universes(con)
+    load_universes(con, config.data_dir)
     print("Update finished.")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="opentickertx")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--fetch-universes", choices=("on", "off"), help="save the Nifty CSV fetch choice and exit"
+    )
+    sub = parser.add_subparsers(dest="command")
     start_p = sub.add_parser("start", help="serve the app and open the browser")
     start_p.add_argument("--port", type=int, default=8000)
     start_p.add_argument("--no-browser", action="store_true")
     sub.add_parser("update", help="fetch new data since the last run")
     args = parser.parse_args(argv)
 
-    if args.command == "start":
+    if args.fetch_universes is not None:
+        if args.command is not None:
+            parser.error("--fetch-universes is used without a command")
+        with open_store(load_config().db_path) as con:
+            set_fetch_universes(con, args.fetch_universes)
+    elif args.command == "start":
         start(args.port, not args.no_browser)
-    else:
+    elif args.command == "update":
         update()
+    else:
+        parser.error("specify a command or --fetch-universes")
 
 
 if __name__ == "__main__":
