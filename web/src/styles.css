@@ -836,16 +836,29 @@ select {
   font-weight: 700;
 }
 
-.stock-fundamentals .stock-stats { grid-template-columns: 1fr; }
+:is(.stock-fundamentals, .stock-forecast) .stock-stats { grid-template-columns: 1fr; }
 
-.stock-fundamentals .stock-stats div {
+:is(.stock-fundamentals, .stock-forecast) .stock-stats div {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-3);
 }
 
-.stock-fundamentals .stock-stats dd { font-size: var(--type-base); }
+:is(.stock-fundamentals, .stock-forecast) .stock-stats dd { font-size: var(--type-base); }
+
+.stock-forecast,
+.stock-forecast-series { display: grid; gap: var(--space-4); }
+
+.stock-forecast-series {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.stock-forecast .stock-stats div {
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.stock-forecast .stock-stats dt { color: inherit; }
 
 /* Corporate actions: a hairline list. */
 .stock-actions ul {
