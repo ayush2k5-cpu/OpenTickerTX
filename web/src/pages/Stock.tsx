@@ -31,6 +31,22 @@ type StockBars = {
 
 const exDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
+type ForecastSeries = {
+  financial_currency: string | null;
+  past: { period_end: string; value: number }[];
+  projected: { year: number; value: number }[];
+  r_squared: number;
+  yearly_growth: number;
+};
+
+const FORECAST_REASONS = {
+  too_few_years: "Not enough history: it needs at least four years.",
+  non_positive: "No trend line: a year at zero or below breaks it.",
+  poor_fit: "No trend line: the past years jump around too much to fit one.",
+  out_of_range: "No trend line: the model gave a value out of range.",
+};
+type ForecastReason = keyof typeof FORECAST_REASONS;
+
 type Detail = {
   quote: DisplayPrice;
   stats: Record<string, number | null>;
@@ -40,6 +56,11 @@ type Detail = {
   fundamentals: Fundamentals | null;
   scorecard: Scorecard | null;
   red_flags: RedFlags | null;
+  forecast: {
+    revenue: ForecastSeries | null;
+    eps: ForecastSeries | null;
+    reasons: { revenue: ForecastReason | null; eps: ForecastReason | null };
+  } | null;
 };
 
 const price = rupee;
@@ -176,6 +197,60 @@ function FundamentalsBlock({ fundamentals }: { fundamentals: Fundamentals | null
       </div>
       {note && <p className="muted">{note}</p>}
     </section>
+  );
+}
+
+function ForecastBlock({ forecast }: { forecast: NonNullable<Detail["forecast"]> }) {
+  const metrics = ["revenue", "eps"] as const;
+  return (
+    <Tile tone="ink" className="stock-forecast">
+      <h2 className="tile-head">Revenue and EPS forecast</h2>
+      <>
+          <p>Model estimate, not analyst view</p>
+          <div className="stock-forecast-series">
+            {metrics.map((metric) => {
+              const series = forecast[metric];
+              const format = metric === "revenue" ? countShort : plain;
+              const title = metric === "revenue" ? "Revenue" : "EPS";
+              if (!series) {
+                const reason = forecast.reasons[metric];
+                return (
+                  <div key={metric}>
+                    <h3 className="stock-fundamentals-group">{title}</h3>
+                    <p>{reason ? FORECAST_REASONS[reason] : "No trend line."}</p>
+                  </div>
+                );
+              }
+              return (
+                <div key={metric}>
+                  <h3 className="stock-fundamentals-group">
+                    {title}
+                    {series.financial_currency && ` (${series.financial_currency})`}
+                  </h3>
+                  <dl className="stock-stats">
+                    {series.past.map(({ period_end, value }) => (
+                      <div key={period_end}>
+                        <dt><time dateTime={period_end}>{exDate.format(new Date(period_end))}</time></dt>
+                        <dd>{format(value)}</dd>
+                      </div>
+                    ))}
+                    {series.projected.map(({ year, value }) => (
+                      <div key={year}>
+                        <dt>{year} estimate</dt>
+                        <dd>{format(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="stock-fundamentals-fresh">
+                    Implied annual growth {percentChange(series.yearly_growth * 100)}
+                    {" · "}R² {percent(series.r_squared * 100)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+      </>
+    </Tile>
   );
 }
 
@@ -375,6 +450,7 @@ function StockDetails({ symbol }: { symbol: string }) {
       )}
       {detail?.scorecard && <ScorecardBlock card={detail.scorecard} flags={detail.red_flags} />}
       {detail && <FundamentalsBlock fundamentals={detail.fundamentals ?? null} />}
+      {detail?.forecast && <ForecastBlock forecast={detail.forecast} />}
       {error && !stock && <State kind="error">{error}</State>}
       {stock && (
         <section className="stock-actions" aria-labelledby="stock-actions-heading">

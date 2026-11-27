@@ -4,6 +4,7 @@ from typing import Literal
 import duckdb
 from fastapi import APIRouter, HTTPException
 
+from opentickertx.forecasts import trend_forecast
 from opentickertx.quotes import display_price
 from opentickertx.routes.deps import Con, Quotes
 from opentickertx.scores import CHECKS, PILLARS
@@ -160,7 +161,17 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         actions = _corporate_actions(cursor, symbol)
         fundamentals = _fundamentals(cursor, symbol)
         scorecard, red_flags = _scorecard(cursor, symbol)
+        annual = cursor.execute(
+            """
+            SELECT period_end, financial_currency, revenue, eps
+            FROM fundamental_periods
+            WHERE symbol = ? AND period_type = 'annual'
+            ORDER BY period_end
+            """,
+            [symbol],
+        ).fetchall()
 
+    forecast = trend_forecast(annual)
     as_of = metrics.get("as_of")
     quote = quotes.get(con, [symbol]).get(symbol)
     return {
@@ -178,6 +189,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "fundamentals": fundamentals,
         "scorecard": scorecard,
         "red_flags": red_flags,
+        "forecast": forecast,
     }
 
 
