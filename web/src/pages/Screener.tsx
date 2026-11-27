@@ -188,6 +188,11 @@ export default function Screener() {
     { id: "name", label: "Company" },
     ...(result?.columns ?? []).map((id) => ({ id, label: byId.get(id)?.label ?? id })),
   ];
+  const currentUniverse = universes.find((u) => u.id === universe);
+  const unavailable = universes.length > 0 && !currentUniverse;
+  const hasIndexOptions = universes.some((u) => u.id !== "all" && u.id !== "watchlist");
+  const emptyIndex = universe !== "all" && universe !== "watchlist" && currentUniverse?.count === 0;
+  const showIndexNote = universes.length > 0 && (!hasIndexOptions || unavailable || emptyIndex);
 
   return (
     <section className="screener-page">
@@ -197,22 +202,24 @@ export default function Screener() {
           <p className="muted">Every filter below must match.</p>
         </div>
         <label className="universe-picker">
-        Screen within{" "}
-        <select value={universe} onChange={(e) => setUniverse(e.target.value as UniverseId)}>
-          {universes.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.label} ({u.count})
-            </option>
-          ))}
-        </select>
+          Screen within{" "}
+          <select value={unavailable ? "" : universe} onChange={(e) => setUniverse(e.target.value as UniverseId)}>
+            {unavailable && <option value="" hidden>Index unavailable</option>}
+            {universes.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.label} ({u.count})
+              </option>
+            ))}
+          </select>
         </label>
       </header>
-      {universes.find((u) => u.id === universe)?.count === 0 && universe !== "all" && (
+      {showIndexNote && (
         <p className="muted">
-          {universe === "watchlist"
-            ? "Your watchlist is empty. Add stocks from the results or a stock page."
-            : "Index members are not loaded yet. They load on start and on update."}
+          For index universes, add Nifty CSVs to your data folder or enable downloads in <Link to="/settings">Settings</Link>.
         </p>
+      )}
+      {universe === "watchlist" && currentUniverse?.count === 0 && (
+        <p className="muted">Your watchlist is empty. Add stocks from the results or a stock page.</p>
       )}
       {error && <p role="alert" className="error-message">{error}</p>}
 

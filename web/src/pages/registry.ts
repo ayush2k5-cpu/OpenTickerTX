@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import Market from "./Market";
 import Screener from "./Screener";
+import Settings from "./Settings";
 import Stock from "./Stock";
 import Watchlist from "./Watchlist";
 
@@ -16,5 +17,6 @@ export const PAGES: PageEntry[] = [
   { path: "/", component: Market, navLabel: "Market" },
   { path: "/screener", component: Screener, navLabel: "Screener" },
   { path: "/watchlist", component: Watchlist, navLabel: "Watchlist" },
+  { path: "/settings", component: Settings, navLabel: "Settings" },
   { path: "/stock/:symbol", component: Stock },
 ];

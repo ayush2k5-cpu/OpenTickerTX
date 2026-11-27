@@ -96,6 +96,27 @@ p { text-wrap: pretty; }
   font-weight: 600;
 }
 
+.settings-page {
+  max-width: 76rem;
+  margin: 0 auto;
+  display: grid;
+  gap: var(--space-5);
+}
+
+.universe-settings {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.universe-settings p { margin: 0; }
+
+.universe-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -520,7 +541,7 @@ select {
   margin-bottom: var(--space-2);
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .topbar {
     grid-template-columns: auto minmax(12rem, 22rem) 1fr auto;
     grid-template-areas: "brand search nav meta";
@@ -558,7 +579,7 @@ select {
   text-align: center;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .footer {
     padding-bottom: var(--space-4);
   }

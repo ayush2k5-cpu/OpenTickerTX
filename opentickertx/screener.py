@@ -10,6 +10,7 @@ from typing import Literal
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
+from opentickertx.settings import get_fetch_universes
 from opentickertx.universes import INDEX_NAME_BY_ID, INDEXES
 
 
@@ -251,7 +252,8 @@ def list_universes(con: duckdb.DuckDBPyConnection) -> list[dict]:
     counts = {
         name: n
         for name, n in con.execute(
-            "SELECT index_name, count(*) FROM index_members m JOIN instruments i USING (symbol)"
+            "SELECT index_name, count(i.symbol)"
+            " FROM index_members m LEFT JOIN instruments i USING (symbol)"
             " WHERE m.as_of ="
             " (SELECT max(as_of) FROM index_members WHERE index_name = m.index_name)"
             " GROUP BY index_name"
@@ -263,8 +265,13 @@ def list_universes(con: duckdb.DuckDBPyConnection) -> list[dict]:
     watched = con.execute(
         "SELECT count(*) FROM watchlist JOIN instruments USING (symbol)"
     ).fetchone()[0]
+    fetching = get_fetch_universes(con) == "on"
     return [
-        {"id": "all", "label": "All NSE equities", "count": everything},
-        *({"id": uid, "label": name, "count": counts.get(name, 0)} for uid, name, _ in INDEXES),
-        {"id": "watchlist", "label": "My watchlist", "count": watched},
+        {"id": "all", "label": "All stocks", "count": everything},
+        *(
+            {"id": uid, "label": name, "count": counts.get(name, 0)}
+            for uid, name, _ in INDEXES
+            if fetching or name in counts
+        ),
+        {"id": "watchlist", "label": "Watchlist", "count": watched},
     ]

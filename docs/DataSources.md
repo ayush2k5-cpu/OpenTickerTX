@@ -28,10 +28,10 @@ Personal, local use only, the same stance as the NSE data: each user fetches int
 
 ## Nifty Indices constituent files (index members, company names)
 
-- Files: `https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv`, `ind_nifty100list.csv`, `ind_nifty500list.csv`
+- Files [ind_nifty50list.csv](https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv), [ind_nifty100list.csv](https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv), and [ind_nifty500list.csv](https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv)
 - Columns: Company Name, Industry, Symbol, Series, ISIN Code
 - Used for: the Nifty 50, Nifty 100 and Nifty 500 screener universes, and `instruments.name`, `isin` and `sector` for those stocks. Stocks outside the Nifty 500 keep no company name
-- Fetched by `opentickertx/universes.py`, a separate adapter from the NSE MCP one. It runs on `start` when no members are stored, and on every `update`. A failed fetch keeps the old data
+- Loaded by `opentickertx/universes.py`, a separate adapter from the NSE MCP one. A failed load keeps the old data
 - Terms page: https://www.niftyindices.com/terms-of-use (NSE Indices Limited)
 
 ### What the terms say
@@ -42,6 +42,6 @@ Personal, local use only, the same stance as the NSE data: each user fetches int
 
 ### Decision
 
-Automated fetching of these three files is **against the literal wording** of those terms. The project owner chose on 2026-11-21 to fetch them anyway for personal, local use, the same stance as the NSE backfill. Mitigations: three small requests per run, nothing redistributed, no files committed to the repository.
+Automatic downloads are off by default. The Market page asks once, and you can change your choice in Settings anytime. Turning downloads on in the app fetches the files immediately. With downloads on, `start` fetches the files if no members are stored and `update` fetches them each time. The CLI option `opentickertx --fetch-universes on` or `opentickertx --fetch-universes off` saves the choice and exits.
 
-Before the repository goes public this decision should be revisited. Safer options at that point: ask NSE Indices for written consent, or switch to a file the user downloads by hand and drops into the data folder.
+To use local files, leave automatic downloads off and place any of `ind_nifty50list.csv`, `ind_nifty100list.csv`, or `ind_nifty500list.csv` in your OpenTickerTX data folder (default `~/.opentickertx/`). Keep the original filenames. `start` and `update` read the files that are present and keep stored members for missing files. Keep your downloads and market data out of the repository.

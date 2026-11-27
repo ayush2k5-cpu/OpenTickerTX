@@ -53,6 +53,14 @@ opentickertx update
 
 The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It is fast, safe, and designed for scheduled runs.
 
+### Nifty Index Lists
+
+Automatic downloads of Nifty 50, Nifty 100, and Nifty 500 member lists are off by default. The Market page asks once. You can change your choice in Settings anytime. The Nifty Indices site terms bar automated fetching without written consent. [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use)
+
+To load lists manually, leave automatic downloads off and put any of `ind_nifty50list.csv`, `ind_nifty100list.csv`, or `ind_nifty500list.csv` in your data folder (default `~/.opentickertx/`). Keep the original filenames and restart the app or run `opentickertx update`. [Data sources](docs/DataSources.md)
+
+From the command line, run `opentickertx --fetch-universes on` or `opentickertx --fetch-universes off` to save the choice and exit.
+
 ---
 
 ## Daily Scheduling
