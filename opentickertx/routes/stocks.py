@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from opentickertx.forecasts import trend_forecast
 from opentickertx.quotes import display_price
 from opentickertx.routes.deps import Con, Quotes
-from opentickertx.scores import CHECKS, PILLARS
+from opentickertx.scores import CHECKS, PILLARS, peer_groups
 from opentickertx.signals import signals
 from opentickertx.store import read_bars
 
@@ -190,6 +190,57 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "scorecard": scorecard,
         "red_flags": red_flags,
         "forecast": forecast,
+    }
+
+
+@router.get("/stocks/{symbol}/peers")
+def stock_peers(con: Con, symbol: str) -> dict:
+    symbol = symbol.upper()
+    with con.cursor() as cursor:
+        instrument = cursor.execute(
+            """
+            SELECT f.symbol FROM instruments i
+            LEFT JOIN fundamentals_latest f USING (symbol)
+            WHERE i.symbol = ?
+            """,
+            [symbol],
+        ).fetchone()
+        if instrument is None:
+            raise HTTPException(status_code=404, detail="Symbol not found")
+        if instrument[0] is None:
+            return {"peers": [], "reason": "No fundamentals for this stock."}
+
+        cursor.execute(
+            """
+            SELECT f.symbol, i.name, m.last_close AS price, f.market_cap, f.pe,
+                   f.revenue_growth_1y, f.roe, f.debt_to_equity, s.overall AS score,
+                   i.sector AS industry, f.yf_sector
+            FROM fundamentals_latest f
+            LEFT JOIN instruments i USING (symbol)
+            LEFT JOIN metrics_latest m USING (symbol)
+            LEFT JOIN scores_latest s USING (symbol)
+            """
+        )
+        columns = [c[0] for c in cursor.description]
+        covered = {row[0]: dict(zip(columns, row, strict=True)) for row in cursor.fetchall()}
+
+    _, _, members = peer_groups(covered)[symbol]
+    stock = covered[symbol]
+    market_cap = stock["market_cap"]
+
+    def by_distance(member: str) -> tuple[float, str]:
+        cap = covered[member]["market_cap"]
+        distance = (
+            abs(cap - market_cap) if cap is not None and market_cap is not None else float("inf")
+        )
+        return distance, member
+
+    closest = sorted((member for member in members if member != symbol), key=by_distance)[:10]
+    return {
+        "peers": [
+            {key: covered[member][key] for key in columns[:-2]} for member in [symbol, *closest]
+        ],
+        "reason": None,
     }
 
 

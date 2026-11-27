@@ -818,6 +818,23 @@ select {
 .stock-scorecard-note { margin: 0; font-size: var(--type-sm); }
 
 /* Fundamentals: three hairline stat groups side by side on wide screens. */
+.stock-peers { min-width: 0; }
+
+.stock-peers .data-table :is(th, td):first-child {
+  padding-left: var(--space-2);
+}
+
+.stock-peers thead th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--c-bg);
+}
+
+.stock-peers-current,
+.stock-peers .data-table .stock-peers-current th {
+  background: var(--c-soft);
+}
+
 .stock-fundamentals { display: grid; gap: var(--space-3); }
 .stock-fundamentals-fresh { margin: 0; font-size: var(--type-sm); }
 

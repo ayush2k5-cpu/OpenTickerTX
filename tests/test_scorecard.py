@@ -69,6 +69,81 @@ def test_peer_group_falls_back_to_all_covered_stocks(scored, client):
     assert lender == {"level": "all", "name": "All covered stocks", "count": 6}
 
 
+def test_peers_are_the_ten_closest_by_market_cap(scored, client):
+    market_cap = 50_000_000_000
+    scored.execute("UPDATE metrics_latest SET last_close = 101.25 WHERE symbol = 'ALFA'")
+    for distance in range(11, 0, -1):
+        symbol = f"PEER{distance:02}"
+        offset = distance if distance % 2 else -distance
+        scored.execute("INSERT INTO instruments (symbol, sector) VALUES (?, 'Widgets')", [symbol])
+        scored.execute(
+            "INSERT INTO fundamentals_latest (symbol, market_cap) VALUES (?, ?)",
+            [symbol, market_cap + offset * 1_000_000],
+        )
+    scored.execute(
+        "UPDATE fundamentals_latest SET market_cap = ? WHERE symbol = 'LENDCO'", [market_cap]
+    )
+    write_scores(scored.cursor())
+
+    response = client.get("/api/stocks/alfa/peers")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reason"] is None
+    rows = body["peers"]
+    assert [row["symbol"] for row in rows] == ["ALFA", *(f"PEER{i:02}" for i in range(1, 11))]
+    assert rows[0] == {
+        "symbol": "ALFA",
+        "name": "ALFA",
+        "price": 101.25,
+        "market_cap": market_cap,
+        "pe": 10,
+        "revenue_growth_1y": pytest.approx(0.1),
+        "roe": pytest.approx(0.2),
+        "debt_to_equity": pytest.approx(200 / 1331),
+        "score": 9.2,
+    }
+    assert rows[1] == dict.fromkeys(rows[0]) | {
+        "symbol": "PEER01",
+        "market_cap": market_cap + 1_000_000,
+    }
+
+
+@pytest.mark.parametrize(
+    ("symbol", "level", "expected"),
+    [
+        ("ALFA", "sector", ["ALFA", "BRAVO", "CHARLIE", "DELTA", "ECHO"]),
+        ("LENDCO", "all", ["LENDCO", "ALFA", "BRAVO", "CHARLIE", "DELTA", "ECHO"]),
+    ],
+)
+def test_peer_compare_uses_scorecard_fallback(scored, client, symbol, level, expected):
+    scored.execute("UPDATE instruments SET sector = 'Machinery' WHERE symbol = 'ALFA'")
+    scored.execute("UPDATE fundamentals_latest SET market_cap = NULL WHERE symbol = 'ECHO'")
+    write_scores(scored.cursor())
+
+    card = client.get(f"/api/stocks/{symbol}").json()["scorecard"]
+    assert card["peer"]["level"] == level
+    response = client.get(f"/api/stocks/{symbol}/peers")
+
+    assert response.status_code == 200
+    rows = response.json()["peers"]
+    assert [row["symbol"] for row in rows] == expected
+    assert rows[-1]["market_cap"] is None
+
+
+def test_peer_compare_stock_without_fundamentals(client, seed):
+    seed.instruments("PLAIN")
+
+    response = client.get("/api/stocks/PLAIN/peers")
+
+    assert response.status_code == 200
+    assert response.json() == {"peers": [], "reason": "No fundamentals for this stock."}
+
+
+def test_peer_compare_unknown_symbol(client):
+    assert client.get("/api/stocks/UNKNOWN/peers").status_code == 404
+
+
 def test_why_inputs_carry_value_median_and_peers_beaten(scored, client):
     card = client.get("/api/stocks/BRAVO").json()["scorecard"]
     valuation = next(p for p in card["pillars"] if p["id"] == "valuation")
