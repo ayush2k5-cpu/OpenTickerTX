@@ -16,6 +16,7 @@ const columns = [
   { field: "price", label: "Price" },
   { field: "change_pct", label: "Day change" },
   { field: "position_52w_pct", label: "52-week position" },
+  { field: "score", label: "Score" },
 ] as const;
 type Field = (typeof columns)[number]["field"];
 type Sort = { field: Field; ascending: boolean };
@@ -168,6 +169,7 @@ export default function Watchlist() {
                       </td>
                       <td><Change value={change} format={percentChange} /></td>
                       <td>{row.position_52w_pct == null ? "—" : percent(row.position_52w_pct)}</td>
+                      <td>{row.score == null ? "—" : row.score.toFixed(1)}</td>
                       <td>
                         <div className="watchlist-actions">
                           {!sort && (

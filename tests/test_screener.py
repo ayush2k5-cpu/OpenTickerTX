@@ -22,7 +22,7 @@ def symbols(response):
 def test_fields_registry_lists_grouped_described_fields(client):
     fields = client.get("/api/screener/fields").json()
 
-    assert 35 <= len(fields) <= 37
+    assert 36 <= len(fields) <= 38
     assert {f["group"] for f in fields} == {
         "price",
         "volume",
@@ -30,6 +30,7 @@ def test_fields_registry_lists_grouped_described_fields(client):
         "valuation",
         "growth",
         "profitability",
+        "score",
     }
     assert all("sql" not in f for f in fields)
     assert all(
@@ -45,7 +46,7 @@ def test_no_conditions_returns_every_equity_with_default_columns(client, univers
     body = run(client).json()
 
     assert body["count"] == 4
-    assert body["columns"] == ["last_close", "day_change_pct"]
+    assert body["columns"] == ["last_close", "day_change_pct", "score"]
     assert [r["symbol"] for r in body["rows"]] == ["AAA", "BBB", "CCC", "DDD"]
 
 
@@ -59,12 +60,13 @@ def test_conditions_combine_with_and(client, universe):
     )
 
     assert symbols(response) == ["AAA", "CCC"]
-    assert response.json()["columns"] == ["return_3m", "last_close"]
+    assert response.json()["columns"] == ["return_3m", "last_close", "score"]
     assert response.json()["rows"][0] == {
         "symbol": "AAA",
         "name": "AAA",
         "return_3m": 30,
         "last_close": 100,
+        "score": None,
     }
 
 
@@ -98,7 +100,7 @@ def test_sort_by_field_outside_conditions_adds_a_column(client, universe):
     response = run(client, sort={"field": "rsi_14", "ascending": True})
 
     assert symbols(response) == ["AAA", "BBB", "CCC", "DDD"]
-    assert response.json()["columns"] == ["last_close", "day_change_pct", "rsi_14"]
+    assert response.json()["columns"] == ["last_close", "day_change_pct", "rsi_14", "score"]
 
 
 @pytest.mark.parametrize(

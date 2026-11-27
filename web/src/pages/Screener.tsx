@@ -37,6 +37,7 @@ const GROUPS = [
   { id: "valuation", label: "Valuation" },
   { id: "growth", label: "Growth" },
   { id: "profitability", label: "Profitability" },
+  { id: "score", label: "Score" },
 ] as const;
 const DEBOUNCE_MS = 300;
 

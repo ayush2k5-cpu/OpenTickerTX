@@ -20,6 +20,7 @@ from opentickertx.fundamentals_source import (
     FundamentalsSource,
     StatementPeriod,
 )
+from opentickertx.scores import write_scores
 
 COVERAGE_INDEX = "Nifty 500"
 FRESH_DAYS = 6
@@ -238,6 +239,8 @@ class FundamentalsRefresher:
         ).fetchone()[0]
         try:
             written, errors, total = self._refresh(cur)
+            if written:
+                write_scores(cur)
             if total == 0 and not coverage(cur):
                 status, error = "failed", "No Nifty 500 list stored yet, so nothing to fetch."
             else:

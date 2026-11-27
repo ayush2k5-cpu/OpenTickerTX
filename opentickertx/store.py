@@ -196,6 +196,24 @@ MIGRATIONS: list[str] = [
         debt_to_equity DOUBLE
     );
     """,
+    """
+    CREATE TABLE scores_latest (
+        symbol VARCHAR PRIMARY KEY,
+        performance DOUBLE,
+        valuation DOUBLE,
+        growth DOUBLE,
+        profitability DOUBLE,
+        entry_point DOUBLE,
+        red_flags DOUBLE,
+        overall DOUBLE,
+        piotroski_healthy INTEGER,
+        piotroski_checked INTEGER,
+        peer_level VARCHAR,
+        peer_group VARCHAR,
+        peer_count INTEGER,
+        details VARCHAR
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -6,6 +6,16 @@ import SplitFlapText from "../vendor/react-bits/SplitFlapText";
 import { Change, State, Tile } from "../ui";
 import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
 import { currencyNote, freshness, fundamentalsGroups, type Fundamentals } from "../fundamentals";
+import {
+  failedChecks,
+  healthLine,
+  peerLine,
+  PILLAR_LABELS,
+  pillarWhy,
+  scoreWord,
+  type RedFlags,
+  type Scorecard,
+} from "../scorecard";
 import StockChart, { type Bar } from "./StockChart";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
@@ -28,6 +38,8 @@ type Detail = {
   signals: string[];
   corporate_actions: CorporateAction[];
   fundamentals: Fundamentals | null;
+  scorecard: Scorecard | null;
+  red_flags: RedFlags | null;
 };
 
 const price = rupee;
@@ -68,6 +80,66 @@ function KeyStats({ stats }: { stats: Detail["stats"] }) {
           );
         })}
       </dl>
+    </section>
+  );
+}
+
+/** Six pillars, each a tap-to-open row with its plain-English why; one big overall numeral. */
+function ScorecardBlock({ card, flags }: { card: Scorecard; flags: RedFlags | null }) {
+  return (
+    <section className="stock-scorecard" aria-labelledby="stock-scorecard-heading">
+      <h2 id="stock-scorecard-heading" className="section-head">Scorecard</h2>
+      <div className="stock-scorecard-top">
+        <p className="stock-scorecard-overall">
+          <span className="stock-scorecard-number">{card.overall == null ? "—" : card.overall.toFixed(1)}</span>
+          <span className="stock-scorecard-out">/ 10</span>
+        </p>
+        <div>
+          <p className="stock-scorecard-word">{scoreWord(card.overall)}</p>
+          <p className="muted">{peerLine(card)}</p>
+        </div>
+      </div>
+      <ul className="stock-pillars">
+        {card.pillars.map((pillar) => {
+          const why = pillarWhy(pillar);
+          const isFlags = pillar.id === "red_flags";
+          const failed = isFlags && flags ? failedChecks(flags) : [];
+          return (
+            <li key={pillar.id}>
+              <details>
+                <summary>
+                  <span className="stock-pillar-name">{PILLAR_LABELS[pillar.id]}</span>
+                  <span className="stock-pillar-bar" aria-hidden="true">
+                    <span style={{ width: `${(pillar.score ?? 0) * 10}%` }} />
+                  </span>
+                  <span className="stock-pillar-score">
+                    {pillar.score == null ? "Not enough data" : pillar.score.toFixed(1)}
+                  </span>
+                </summary>
+                <div className="stock-pillar-why">
+                  {isFlags && flags ? (
+                    <>
+                      <p><strong>{healthLine(flags)}</strong> on the Piotroski checks.</p>
+                      {failed.length ? (
+                        <ul>{failed.map((text) => <li key={text}>{text}</li>)}</ul>
+                      ) : (
+                        <p>No failed checks.</p>
+                      )}
+                    </>
+                  ) : why.length ? (
+                    <ul>{why.map((text) => <li key={text}>{text}</li>)}</ul>
+                  ) : (
+                    <p>Not enough data for this pillar.</p>
+                  )}
+                </div>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted stock-scorecard-note">
+        Scores rank this stock against its peers on stored data. Not investment advice, not SEBI registered.
+      </p>
     </section>
   );
 }
@@ -301,6 +373,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           <Signals signals={detail.signals} />
         </div>
       )}
+      {detail?.scorecard && <ScorecardBlock card={detail.scorecard} flags={detail.red_flags} />}
       {detail && <FundamentalsBlock fundamentals={detail.fundamentals ?? null} />}
       {error && !stock && <State kind="error">{error}</State>}
       {stock && (

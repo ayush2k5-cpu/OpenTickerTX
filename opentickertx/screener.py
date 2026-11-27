@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from opentickertx.settings import get_fetch_universes
 from opentickertx.universes import INDEX_NAME_BY_ID, INDEXES
 
-Group = Literal["price", "volume", "technical", "valuation", "growth", "profitability"]
+Group = Literal["price", "volume", "technical", "valuation", "growth", "profitability", "score"]
 
 
 @dataclass(frozen=True)
@@ -270,6 +270,18 @@ FIELDS += [
         "Total debt divided by shareholders' money; above 1 means more debt than equity.",
     ),
 ]
+FIELDS.append(
+    ScreenField(
+        "score",
+        "Score",
+        "score",
+        "number",
+        "0-10",
+        "Overall scorecard from 0 to 10: six pillars ranked against industry peers."
+        " Nifty 500 only.",
+        "s.overall",
+    )
+)
 FIELD_BY_ID = {f.id: f for f in FIELDS}
 
 DEFAULT_COLUMNS = ["last_close", "day_change_pct"]
@@ -352,7 +364,7 @@ def _where(universe: str, conditions: list[Condition]) -> tuple[str, list[float 
 def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> dict:
     where, params = _where(definition.universe, definition.conditions)
 
-    columns = list(dict.fromkeys(c.field for c in definition.conditions)) or DEFAULT_COLUMNS
+    columns = list(dict.fromkeys(c.field for c in definition.conditions)) or list(DEFAULT_COLUMNS)
     order = "i.symbol"
     if definition.sort:
         sort = definition.sort
@@ -366,9 +378,13 @@ def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> 
         else:
             raise ScreenError(f"Unknown sort field: {sort.field[:40]!r}")
 
+    # Every result shows the overall score last, so any screen can be sorted by quality.
+    if "score" not in columns:
+        columns.append("score")
     source = (
         "FROM instruments i JOIN metrics_latest m USING (symbol)"
         " LEFT JOIN fundamentals_latest f USING (symbol)"
+        " LEFT JOIN scores_latest s USING (symbol)"
     )
     count = con.execute(f"SELECT count(*) {source} WHERE {where}", params).fetchone()[0]
     select = ", ".join(["i.symbol", "i.name", *(FIELD_BY_ID[c].column for c in columns)])

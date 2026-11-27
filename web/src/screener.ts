@@ -1,7 +1,7 @@
 export type ScreenField = {
   id: string;
   label: string;
-  group: "price" | "volume" | "technical" | "valuation" | "growth" | "profitability";
+  group: "price" | "volume" | "technical" | "valuation" | "growth" | "profitability" | "score";
   type: "number" | "boolean";
   unit: string;
   description: string;
