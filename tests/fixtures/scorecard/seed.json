@@ -1,0 +1,73 @@
+{
+ "note": "Seed for the scorecard maths test (docs/ScorecardMaths.md). instruments.sector is the NSE Industry; metrics go into metrics_latest.",
+ "instruments": [
+  {
+   "symbol": "ALFA",
+   "sector": "Widgets"
+  },
+  {
+   "symbol": "BRAVO",
+   "sector": "Widgets"
+  },
+  {
+   "symbol": "CHARLIE",
+   "sector": "Widgets"
+  },
+  {
+   "symbol": "DELTA",
+   "sector": "Widgets"
+  },
+  {
+   "symbol": "ECHO",
+   "sector": "Widgets"
+  },
+  {
+   "symbol": "LENDCO",
+   "sector": "Banks"
+  }
+ ],
+ "metrics": {
+  "ALFA": {
+   "return_1y": 40.0,
+   "return_3m": 10.0,
+   "rsi_14": 50.0,
+   "dist_high_52w_pct": -20.0,
+   "price_vs_sma_200_pct": 5.0
+  },
+  "BRAVO": {
+   "return_1y": 30.0,
+   "return_3m": 5.0,
+   "rsi_14": 70.0,
+   "dist_high_52w_pct": -2.0,
+   "price_vs_sma_200_pct": 25.0
+  },
+  "CHARLIE": {
+   "return_1y": 20.0,
+   "return_3m": 0.0,
+   "rsi_14": 45.0,
+   "dist_high_52w_pct": -10.0,
+   "price_vs_sma_200_pct": 0.0
+  },
+  "DELTA": {
+   "return_1y": 10.0,
+   "return_3m": -5.0,
+   "rsi_14": 30.0,
+   "dist_high_52w_pct": -35.0,
+   "price_vs_sma_200_pct": -10.0
+  },
+  "ECHO": {
+   "return_1y": 0.0,
+   "return_3m": -10.0,
+   "rsi_14": 20.0,
+   "dist_high_52w_pct": -60.0,
+   "price_vs_sma_200_pct": -30.0
+  },
+  "LENDCO": {
+   "return_1y": 15.0,
+   "return_3m": 2.0,
+   "rsi_14": 55.0,
+   "dist_high_52w_pct": -5.0,
+   "price_vs_sma_200_pct": 8.0
+  }
+ }
+}
