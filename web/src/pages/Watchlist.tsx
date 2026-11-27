@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { percent, percentChange, rupee } from "../numbers";
 import { QuoteLabel } from "../QuoteLabel";
+import { Change, State, Tile } from "../ui";
 import {
   loadWatchlist,
   removeFromWatchlist,
@@ -18,13 +20,6 @@ const columns = [
 type Field = (typeof columns)[number]["field"];
 type Sort = { field: Field; ascending: boolean };
 
-const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const changePercent = new Intl.NumberFormat("en-IN", {
-  style: "percent",
-  maximumFractionDigits: 2,
-  signDisplay: "exceptZero",
-});
-const rangePercent = new Intl.NumberFormat("en-IN", { style: "percent", maximumFractionDigits: 1 });
 
 function sortValue(row: WatchlistRow, field: Field) {
   return field === "price" || field === "change_pct" ? row.quote?.[field] : row[field];
@@ -39,6 +34,43 @@ function compareRows(a: WatchlistRow, b: WatchlistRow, sort: Sort) {
     ? left - right
     : String(left).localeCompare(String(right));
   return sort.ascending ? comparison : -comparison;
+}
+
+/** Today across the list: how many moved each way, and the best and worst mover. */
+function Today({ rows }: { rows: WatchlistRow[] }) {
+  const moved = rows.filter((row) => row.quote?.change_pct != null);
+  if (moved.length === 0) return null;
+  const sorted = [...moved].sort((a, b) => b.quote!.change_pct! - a.quote!.change_pct!);
+  const up = moved.filter((row) => row.quote!.change_pct! > 0).length;
+  const down = moved.filter((row) => row.quote!.change_pct! < 0).length;
+  const best = sorted[0];
+  const worst = sorted[sorted.length - 1];
+  const mover = (row: WatchlistRow) => (
+    <>
+      <p className="today-symbol"><Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link></p>
+      <p className="today-change"><Change value={row.quote!.change_pct} format={percentChange} /></p>
+    </>
+  );
+  return (
+    <div className="watchlist-today">
+      <Tile tone="deep" className="today-count">
+        <h2 className="tile-head">Today on your list</h2>
+        <dl className="big-counts">
+          <div><dt>up</dt><dd className="change change-up">{up}</dd></div>
+          <div><dt>down</dt><dd className="change change-down">{down}</dd></div>
+          <div><dt>flat</dt><dd>{moved.length - up - down}</dd></div>
+        </dl>
+      </Tile>
+      <Tile tone="mid" className="today-mover">
+        <h2 className="tile-head">Best today</h2>
+        {mover(best)}
+      </Tile>
+      {sorted.length > 1 && <Tile tone="ink" className="today-mover">
+        <h2 className="tile-head">Worst today</h2>
+        {mover(worst)}
+      </Tile>}
+    </div>
+  );
 }
 
 export default function Watchlist() {
@@ -84,19 +116,23 @@ export default function Watchlist() {
 
   return (
     <section className="watchlist-page">
-      <h1>Watchlist</h1>
-      {error && <p role="alert">{error}</p>}
-      {!rows && !error && <p role="status">Loading watchlist…</p>}
-      {rows?.length === 0 && <p className="muted">Search for a stock to add it from its stock page.</p>}
+      <header className="page-head">
+        <h1>Watchlist</h1>
+        {rows && rows.length > 0 && <p className="muted">{rows.length} {rows.length === 1 ? "stock" : "stocks"}</p>}
+      </header>
+      {error && <State kind="error">{error}</State>}
+      {!rows && !error && <State kind="loading">Loading watchlist…</State>}
+      {rows?.length === 0 && <State kind="empty">Search for a stock to add it from its stock page.</State>}
       {rows && visibleRows && visibleRows.length > 0 && (
         <>
+          <Today rows={rows} />
           {sort && (
-            <button className="watchlist-button" type="button" onClick={() => setSort(null)}>
+            <button className="btn watchlist-reset" type="button" onClick={() => setSort(null)}>
               Show saved order
             </button>
           )}
-          <div className="watchlist-panel">
-            <table className="watchlist-table" aria-label="Watched stocks">
+          <div className="table-wrap">
+            <table className="data-table" aria-label="Watched stocks">
               <thead>
                 <tr>
                   {columns.map(({ field, label }) => (
@@ -106,7 +142,7 @@ export default function Watchlist() {
                       aria-sort={sort?.field === field ? (sort.ascending ? "ascending" : "descending") : undefined}
                     >
                       <button
-                        className="watchlist-button"
+                        className="btn"
                         type="button"
                         onClick={() => setSort({ field, ascending: sort?.field !== field || !sort.ascending })}
                       >
@@ -127,19 +163,17 @@ export default function Watchlist() {
                       <th scope="row"><Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link></th>
                       <td>{row.name ?? "—"}</td>
                       <td>
-                        {quote?.price == null ? "—" : currency.format(quote.price)}
+                        {quote?.price == null ? "—" : rupee(quote.price)}
                         {quote?.price != null && <div className="muted"><QuoteLabel quote={quote} /></div>}
                       </td>
-                      <td className={change ? (change > 0 ? "stock-up" : "stock-down") : undefined}>
-                        {change == null ? "—" : changePercent.format(change / 100)}
-                      </td>
-                      <td>{row.position_52w_pct == null ? "—" : rangePercent.format(row.position_52w_pct / 100)}</td>
+                      <td><Change value={change} format={percentChange} /></td>
+                      <td>{row.position_52w_pct == null ? "—" : percent(row.position_52w_pct)}</td>
                       <td>
                         <div className="watchlist-actions">
                           {!sort && (
                             <>
                               <button
-                                className="watchlist-button"
+                                className="btn btn-ghost"
                                 type="button"
                                 aria-label={`Move ${row.symbol} up`}
                                 disabled={saving || index === 0}
@@ -148,7 +182,7 @@ export default function Watchlist() {
                                 ↑
                               </button>
                               <button
-                                className="watchlist-button"
+                                className="btn btn-ghost"
                                 type="button"
                                 aria-label={`Move ${row.symbol} down`}
                                 disabled={saving || index === visibleRows.length - 1}
@@ -159,7 +193,7 @@ export default function Watchlist() {
                             </>
                           )}
                           <button
-                            className="watchlist-button"
+                            className="btn btn-ghost"
                             type="button"
                             aria-label={`Remove ${row.symbol}`}
                             disabled={saving}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { CandlestickSeries, createChart, HistogramSeries, LineSeries } from "lightweight-charts";
+import { token, useTheme } from "../design/theme";
 
 export type Bar = {
   date: string;
@@ -13,27 +14,32 @@ export type Bar = {
 
 export default function StockChart({ bars, candles }: { bars: Bar[]; candles: boolean }) {
   const container = useRef<HTMLDivElement>(null);
+  const theme = useTheme();
 
   useEffect(() => {
     if (!container.current) return;
+    const up = token("c-up");
+    const down = token("c-down");
+    const border = token("c-border");
     const chart = createChart(container.current, {
       autoSize: true,
       layout: {
-        background: { color: "#141826" },
-        textColor: "#a8b0c6",
+        background: { color: token("c-bg") },
+        textColor: token("c-text-muted"),
+        fontFamily: token("font-sans"),
         attributionLogo: true,
       },
-      grid: { vertLines: { color: "#252b3f" }, horzLines: { color: "#252b3f" } },
-      rightPriceScale: { borderColor: "#252b3f" },
-      timeScale: { borderColor: "#252b3f" },
+      grid: { vertLines: { color: border }, horzLines: { color: border } },
+      rightPriceScale: { borderColor: border },
+      timeScale: { borderColor: border },
     });
 
     if (candles) {
       const price = chart.addSeries(CandlestickSeries, {
-        upColor: "#7cf5c2",
-        wickUpColor: "#7cf5c2",
-        downColor: "#ff929c",
-        wickDownColor: "#ff929c",
+        upColor: up,
+        wickUpColor: up,
+        downColor: down,
+        wickDownColor: down,
         borderVisible: false,
       });
       price.setData(
@@ -43,7 +49,7 @@ export default function StockChart({ bars, candles }: { bars: Bar[]; candles: bo
         }),
       );
     } else {
-      const price = chart.addSeries(LineSeries, { color: "#7cf5c2", lineWidth: 2 });
+      const price = chart.addSeries(LineSeries, { color: token("c-accent"), lineWidth: 2 });
       price.setData(
         bars.map(({ date: time, close }) => (close == null ? { time } : { time, value: close })),
       );
@@ -51,7 +57,7 @@ export default function StockChart({ bars, candles }: { bars: Bar[]; candles: bo
 
     const volume = chart.addSeries(
       HistogramSeries,
-      { priceFormat: { type: "volume" }, priceLineVisible: false, color: "#7186c1", title: "Volume" },
+      { priceFormat: { type: "volume" }, priceLineVisible: false, color: token("c-text-muted"), title: "Volume" },
       1,
     );
     volume.setData(
@@ -63,7 +69,7 @@ export default function StockChart({ bars, candles }: { bars: Bar[]; candles: bo
     chart.timeScale().fitContent();
 
     return () => chart.remove();
-  }, [bars, candles]);
+  }, [bars, candles, theme]);
 
   return <div className="stock-chart" ref={container} aria-label="Daily stock prices and volume" />;
 }

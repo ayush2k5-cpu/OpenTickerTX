@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
+import { countShort, percent, percentChange, plain, rupee, rupeeChange, rupeeShort } from "../numbers";
 import { QuoteLabel, type DisplayPrice } from "../QuoteLabel";
+import SplitFlapText from "../vendor/react-bits/SplitFlapText";
+import { Change, State, Tile } from "../ui";
 import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
 import StockChart, { type Bar } from "./StockChart";
 
@@ -16,17 +19,6 @@ type StockBars = {
 };
 
 const exDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
-const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const changeAmount = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  signDisplay: "exceptZero",
-});
-const changePercent = new Intl.NumberFormat("en-IN", {
-  style: "percent",
-  maximumFractionDigits: 2,
-  signDisplay: "exceptZero",
-});
 
 type Detail = {
   quote: DisplayPrice;
@@ -36,10 +28,9 @@ type Detail = {
   corporate_actions: CorporateAction[];
 };
 
-const plain = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const price = (v: number) => currency.format(v);
-const percentValue = (v: number) => `${plain.format(v)}%`;
-const times = (v: number) => `${plain.format(v)}×`;
+const price = rupee;
+const percentValue = percent;
+const times = (v: number) => `${plain(v)}×`;
 const STATS: [string, string, (v: number) => string][] = [
   ["high_52w", "52-week high", price],
   ["low_52w", "52-week low", price],
@@ -49,60 +40,63 @@ const STATS: [string, string, (v: number) => string][] = [
   ["sma_50", "50-day average", price],
   ["sma_200", "200-day average", price],
   ["ema_20", "20-day EMA", price],
-  ["rsi_14", "RSI (14)", plain.format],
-  ["macd", "MACD", plain.format],
-  ["macd_signal", "MACD signal", plain.format],
-  ["avg_volume_20d", "Avg volume (20d)", plain.format],
+  ["rsi_14", "RSI (14)", plain],
+  ["macd", "MACD", plain],
+  ["macd_signal", "MACD signal", plain],
+  ["avg_volume_20d", "Avg volume (20d)", countShort],
   ["volume_spike_ratio", "Volume vs average", times],
   ["volatility_20d", "Volatility (20d, yearly)", percentValue],
   ["atr_14", "ATR (14)", price],
-  ["turnover", "Turnover", price],
+  ["turnover", "Turnover", rupeeShort],
 ];
 
-function Signals({ detail }: { detail: Detail }) {
+/** Stats split by hairlines, not boxed: the page itself is the surface. */
+function KeyStats({ stats }: { stats: Detail["stats"] }) {
   return (
-    <div className="stock-detail">
-      <section className="stock-card" aria-label="Key stats">
-        <h2>Key stats</h2>
-        <dl className="stock-stats">
-          {STATS.map(([key, label, format]) => {
-            const value = detail.stats[key];
-            return (
-              <div key={key}>
-                <dt>{label}</dt>
-                <dd>{value == null ? "—" : format(value)}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      </section>
-      <section className="stock-card" aria-label="Returns">
-        <h2>Returns</h2>
-        <dl className="stock-stats stock-returns">
-          {Object.entries(detail.returns).map(([label, value]) => (
-            <div key={label}>
+    <section className="stock-stats-section">
+      <h2 className="section-head">Key stats</h2>
+      <dl className="stock-stats">
+        {STATS.map(([key, label, format]) => {
+          const value = stats[key];
+          return (
+            <div key={key}>
               <dt>{label}</dt>
-              <dd className={value ? (value > 0 ? "stock-up" : "stock-down") : undefined}>
-                {value == null ? "—" : percentValue(value)}
-              </dd>
+              <dd>{value == null ? "—" : format(value)}</dd>
             </div>
-          ))}
-        </dl>
-      </section>
-      <section className="stock-card" aria-label="Signals">
-        <h2>Signals</h2>
-        {detail.signals.length ? (
-          <ul>
-            {detail.signals.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">Not enough history for signals yet.</p>
-        )}
-        <p className="muted">Signals describe the current state of the data. They are not advice.</p>
-      </section>
-    </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+function Returns({ returns }: { returns: Detail["returns"] }) {
+  return (
+    <Tile tone="mid" className="stock-returns">
+      <h2 className="tile-head">Returns</h2>
+      <dl>
+        {Object.entries(returns).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd><Change value={value} format={percentChange} /></dd>
+          </div>
+        ))}
+      </dl>
+    </Tile>
+  );
+}
+
+function Signals({ signals }: { signals: string[] }) {
+  return (
+    <Tile tone="ink" className="stock-signals">
+      <h2 className="tile-head">Signals</h2>
+      {signals.length ? (
+        <ul>{signals.map((text) => <li key={text}>{text}</li>)}</ul>
+      ) : (
+        <p>Not enough history for signals yet.</p>
+      )}
+      <p className="stock-signals-note">Signals describe the current state of the data. They are not advice.</p>
+    </Tile>
   );
 }
 
@@ -136,10 +130,10 @@ function WatchlistToggle({ symbol }: { symbol: string }) {
 
   return (
     <div className="stock-watchlist">
-      <button className="watchlist-button" type="button" disabled={watched == null || saving} onClick={toggle}>
+      <button className="btn" type="button" disabled={watched == null || saving} onClick={toggle}>
         {watched == null ? "Watchlist" : watched ? "Remove from watchlist" : "Add to watchlist"}
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && <State kind="error">{error}</State>}
     </div>
   );
 }
@@ -203,34 +197,40 @@ function StockDetails({ symbol }: { symbol: string }) {
 
   return (
     <section className="stock-page">
-      <header className="stock-heading">
-        <h1>{stock?.name || stock?.symbol || symbol}</h1>
-        {stock?.name && stock.name !== stock.symbol && <span className="muted">{stock.symbol}</span>}
-        {stock && <WatchlistToggle symbol={stock.symbol} />}
-        {quote && (
-          <dl className="stock-prices">
-            <div>
-              <dt><QuoteLabel quote={quote} /></dt>
-              <dd>{quote.price == null ? "—" : currency.format(quote.price)}</dd>
+      <div className="stock-top">
+        <Tile tone="deep" className="stock-hero">
+          <h1 className="stock-name">{stock?.name || stock?.symbol || symbol}</h1>
+          {stock?.name && stock.name !== stock.symbol && <p className="stock-symbol">{stock.symbol}</p>}
+          {quote && (
+            <div className="stock-quote">
+              <p className="stock-quote-label"><QuoteLabel quote={quote} /></p>
+              {quote.price == null ? <p className="stock-price-missing">—</p> : (
+                <SplitFlapText className="stock-flap" text={rupee(quote.price)} charset="0123456789,.₹" loop={false}
+                  align="left" padTo={rupee(quote.price).length} flipsPerChar={4} stagger={0.05}
+                  tileColor="var(--b-ink)" textColor="var(--b-cream)" tileRadius={4} gap={3}
+                  fontSize="clamp(1.75rem, 5vw, 2.75rem)" />
+              )}
+              <p className="stock-day-change">
+                <Change
+                  value={change}
+                  format={(amount) => percent == null ? rupeeChange(amount) : `${rupeeChange(amount)} (${percentChange(percent)})`}
+                /> today
+              </p>
             </div>
-            <div>
-              <dt>Day change</dt>
-              <dd className={change ? (change > 0 ? "stock-up" : "stock-down") : undefined}>
-                {change == null ? "—" : changeAmount.format(change)}
-                {percent != null && ` (${changePercent.format(percent / 100)})`}
-              </dd>
-            </div>
-          </dl>
-        )}
-      </header>
+          )}
+          {stock && <WatchlistToggle symbol={stock.symbol} />}
+        </Tile>
+        {detail && <Returns returns={detail.returns} />}
+      </div>
       {(stock || pending) && (
-        <div className="stock-chart-panel">
+        <section className="stock-chart-section" aria-label="Price chart">
           <div className="stock-chart-controls">
             <div role="group" aria-label="Chart range">
               {RANGES.map((option) => (
                 <button
                   key={option}
                   type="button"
+                  className="btn btn-sm"
                   aria-pressed={range === option}
                   onClick={() => selectRange(option)}
                 >
@@ -239,30 +239,35 @@ function StockDetails({ symbol }: { symbol: string }) {
               ))}
             </div>
             <div role="group" aria-label="Chart type">
-              <button type="button" aria-pressed={!candles} onClick={() => setCandles(false)}>
+              <button type="button" className="btn btn-sm" aria-pressed={!candles} onClick={() => setCandles(false)}>
                 Line
               </button>
-              <button type="button" aria-pressed={candles} onClick={() => setCandles(true)}>
+              <button type="button" className="btn btn-sm" aria-pressed={candles} onClick={() => setCandles(true)}>
                 Candles
               </button>
             </div>
           </div>
           <div className="stock-chart-body" aria-busy={pending}>
-            {pending && <p role="status">Loading prices…</p>}
+            {pending && <State kind="loading">Loading prices…</State>}
             {!pending && !error && stock && (stock.bars.length ? (
               <StockChart bars={stock.bars} candles={candles} />
             ) : (
-              <p>No prices stored yet.</p>
+              <State kind="empty">No prices stored yet.</State>
             ))}
-            {error && <p role="alert">{error}</p>}
+            {error && <State kind="error">{error}</State>}
           </div>
+        </section>
+      )}
+      {detail && (
+        <div className="stock-detail">
+          <KeyStats stats={detail.stats} />
+          <Signals signals={detail.signals} />
         </div>
       )}
-      {detail && <Signals detail={detail} />}
-      {error && !stock && <p role="alert">{error}</p>}
+      {error && !stock && <State kind="error">{error}</State>}
       {stock && (
         <section className="stock-actions" aria-labelledby="stock-actions-heading">
-          <h2 id="stock-actions-heading">Recent corporate actions</h2>
+          <h2 id="stock-actions-heading" className="section-head">Recent corporate actions</h2>
           {stock.corporate_actions.length ? (
             <ul>
               {stock.corporate_actions.map((action) => (

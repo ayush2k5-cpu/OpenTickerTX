@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { formatAsOf } from "../format";
+import { countShort, percentChange, plain, rupeeShort } from "../numbers";
+import CountUp from "../vendor/react-bits/CountUp";
+import LogoLoop, { type LogoItem } from "../vendor/react-bits/LogoLoop";
+import SplitFlapText from "../vendor/react-bits/SplitFlapText";
+import { Change, State, Tile } from "../ui";
 import "./market.css";
 
 type IndexCard = {
@@ -35,6 +40,14 @@ const COMPONENT_NAMES: Record<string, string> = {
   turnover: "Turnover",
 };
 
+/** Same bands as opentickertx/mood.py. */
+const ZONES = [
+  { from: 0, to: 30, name: "Ice cold" },
+  { from: 30, to: 50, name: "Chill" },
+  { from: 50, to: 70, name: "Heating up" },
+  { from: 70, to: 100, name: "On fire" },
+];
+
 type Overview = {
   mood: Mood | null;
   as_of: string | null;
@@ -47,83 +60,122 @@ type Overview = {
   highs_lows_52w: { highs: number; lows: number; eligible: number };
 };
 
-const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const change = new Intl.NumberFormat("en-IN", {
-  style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 2,
-});
-
 function DayChange({ value }: { value: number | null }) {
-  if (value == null) return <>—</>;
-  return <span className={value > 0 ? "stock-up" : value < 0 ? "stock-down" : undefined}>
-    {change.format(value / 100)}
-  </span>;
+  return <Change value={value} format={percentChange} />;
 }
 
-function Trend({ closes }: { closes: number[] }) {
-  const low = Math.min(...closes);
-  const range = Math.max(...closes) - low;
-  const points = closes.map((value, i) => {
-    const x = 1 + 198 * i / Math.max(1, closes.length - 1);
-    const y = range ? 31 - 30 * (value - low) / range : 16;
-    return `${x},${y}`;
+/** A sparkline with the one fade fill data-viz allows. No axes, one colour. */
+function Spark({ values, label, className }: { values: number[]; label: string; className?: string }) {
+  const id = useId();
+  const low = Math.min(...values);
+  const range = Math.max(...values) - low;
+  const points = values.map((value, i) => {
+    const x = 200 * i / Math.max(1, values.length - 1);
+    const y = range ? 30 - 28 * (value - low) / range : 16;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   return (
-    <svg viewBox="0 0 200 32" preserveAspectRatio="none" role="img"
-      aria-label={`Last ${closes.length} closes, from ${number.format(closes[0])} to ${number.format(closes[closes.length - 1])}`}>
-      {closes.length === 1 ? <circle cx="1" cy="16" r="1" fill="currentColor" /> :
-        <polyline points={points.join(" ")} fill="none" stroke="currentColor"
-          strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+    <svg viewBox="0 0 200 32" preserveAspectRatio="none" role="img" aria-label={label} className={`spark ${className ?? ""}`}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="currentColor" stopOpacity="0.28" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {values.length > 1 && <>
+        <polygon points={`0,32 ${points.join(" ")} 200,32`} fill={`url(#${id})`} />
+        <polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth="2"
+          vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      </>}
     </svg>
   );
 }
 
-function Gauge({ score }: { score: number }) {
-  const angle = Math.PI * (1 - score / 100);
-  const x = 100 + 80 * Math.cos(angle);
-  const y = 100 - 80 * Math.sin(angle);
+/** Index tape: every index on one moving line, like an exchange ticker. Screen readers get a plain list. */
+function TickerTape({ indices }: { indices: IndexCard[] }) {
+  const items: LogoItem[] = indices.map((index) => ({
+    node: (
+      <span className="tape-item">
+        <span className="tape-name">{index.symbol}</span>
+        <span className="tape-value">{plain(index.last_close)}</span>
+        <DayChange value={index.day_change_pct} />
+      </span>
+    ),
+  }));
   return (
-    <svg viewBox="0 0 200 115" className="mood-gauge" role="img"
-      aria-label={`Market mood ${Math.round(score)} out of 100`}>
-      <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="currentColor"
-        strokeOpacity="0.25" strokeWidth="14" />
-      <path d={`M 20 100 A 80 80 0 0 1 ${x} ${y}`} fill="none" stroke="var(--accent)"
-        strokeWidth="14" />
-      <text x="100" y="98" textAnchor="middle" className="mood-score">{Math.round(score)}</text>
-    </svg>
+    <section className="tape" aria-label="Index closes">
+      <ul className="sr-only">
+        {indices.map((index) => (
+          <li key={index.symbol}>{index.symbol} {plain(index.last_close)}, day change {
+            index.day_change_pct == null ? "not available" : percentChange(index.day_change_pct)}</li>
+        ))}
+      </ul>
+      <div aria-hidden="true">
+        <LogoLoop logos={items} speed={40} gap={48} logoHeight={28} pauseOnHover fadeOut={false} intro={false} ariaLabel="Index closes" />
+      </div>
+    </section>
   );
 }
 
-function MoodHistory({ history }: { history: Mood["history"] }) {
-  const points = history.map((h, i) => {
-    const x = 1 + 198 * i / Math.max(1, history.length - 1);
-    return `${x},${61 - 0.6 * h.score}`;
-  });
+function ZoneBar({ score }: { score: number }) {
   return (
-    <svg viewBox="0 0 200 62" preserveAspectRatio="none" className="mood-history" role="img"
-      aria-label={`Mood score history, ${history.length} sessions, from ${Math.round(history[0].score)} to ${Math.round(history[history.length - 1].score)}`}>
-      {history.length === 1 ? <circle cx="1" cy="31" r="1" fill="currentColor" /> :
-        <polyline points={points.join(" ")} fill="none" stroke="currentColor"
-          strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-    </svg>
+    <div className="zone-bar">
+      <div className="zone-track" aria-hidden="true">
+        {ZONES.map((z) => <span key={z.name} style={{ flexGrow: z.to - z.from }} />)}
+        <i style={{ left: `${Math.min(100, Math.max(0, score))}%` }} />
+      </div>
+      <ol className="zone-names">
+        {ZONES.map((z) => <li key={z.name} style={{ flexGrow: z.to - z.from }}>{z.name}</li>)}
+      </ol>
+    </div>
   );
 }
 
-function MoodCard({ mood }: { mood: Mood | null }) {
+/** Mood is the hero: zone in giant tonal type on the deep block, the score on the mid block. */
+function MoodTiles({ mood }: { mood: Mood | null }) {
   if (!mood) {
-    return <section className="stock-card"><h2>Market mood</h2>
-      <p className="muted">Waiting for enough stored history.</p></section>;
+    return (
+      <Tile tone="deep" className="hero">
+        <h2 className="tile-head">Market mood</h2>
+        <p className="mega">Waiting</p>
+        <p className="hero-why">Mood shows once enough history is stored.</p>
+      </Tile>
+    );
   }
-  return (
-    <section className="stock-card mood-card">
-      <h2>Market mood</h2>
-      <Gauge score={mood.score} />
-      <p><strong>{mood.zone}</strong></p>
-      <p>{mood.why}</p>
-      {mood.missing.length > 0 && <p className="muted">
+  const history = mood.history.map((h) => h.score);
+  return <>
+    <Tile tone="deep" className="hero">
+      <h2 className="tile-head">Market mood</h2>
+      <p className="mega">{mood.zone}</p>
+      <p className="hero-why">{mood.why}</p>
+      {mood.missing.length > 0 && <p className="hero-note">
         Not counted today: {mood.missing.map((k) => COMPONENT_NAMES[k] ?? k).join(", ")}.
       </p>}
-      <MoodHistory history={mood.history} />
-    </section>
+    </Tile>
+    <Tile tone="mid" className="score">
+      <h2 className="tile-head">Mood score</h2>
+      <p className="score-number">
+        <CountUp to={Math.round(mood.score)} duration={1.2} trigger="load" /><span className="score-of">out of 100</span>
+      </p>
+      <ZoneBar score={mood.score} />
+      {history.length > 1 && <Spark values={history} className="score-spark"
+        label={`Mood score over ${history.length} sessions, from ${Math.round(history[0])} to ${Math.round(history[history.length - 1])}`} />}
+    </Tile>
+  </>;
+}
+
+/** The lead index on a departure-board flap display. */
+function LeadIndex({ index }: { index: IndexCard }) {
+  return (
+    <Tile tone="ink" className="lead">
+      <h2 className="tile-head">{index.symbol}</h2>
+      <SplitFlapText className="lead-flap" text={plain(index.last_close)} charset="0123456789,." loop={false} align="left"
+        padTo={plain(index.last_close).length} flipsPerChar={4} stagger={0.05} tileColor="var(--b-deep)" textColor="var(--b-cream)" tileRadius={4} gap={3}
+        fontSize="clamp(1.9rem, 5vw, 3.1rem)" />
+      <p className="lead-change"><DayChange value={index.day_change_pct} /> today</p>
+      {index.trend.length > 1 && <Spark values={index.trend} className="lead-spark"
+        label={`Last ${index.trend.length} closes, from ${plain(index.trend[0])} to ${plain(index.trend[index.trend.length - 1])}`} />}
+    </Tile>
   );
 }
 
@@ -131,10 +183,10 @@ function Ranking({ title, rows, field, label }: {
   title: string; rows: Stock[]; field: "day_change_pct" | "volume" | "turnover"; label: string;
 }) {
   return (
-    <section className="stock-card">
-      <h2>{title}</h2>
-      {rows.length === 0 ? <p className="muted">No entries for this session.</p> :
-        <table className="market-table" aria-label={title}>
+    <section className="ranking">
+      <h2 className="section-head">{title}</h2>
+      {rows.length === 0 ? <State kind="empty">No entries for this session.</State> :
+        <table className="data-table market-table">
           <thead><tr><th scope="col">Stock</th><th scope="col">{label}</th></tr></thead>
           <tbody>{rows.map((stock) => {
             const value = stock[field];
@@ -142,12 +194,32 @@ function Ranking({ title, rows, field, label }: {
               <tr key={stock.symbol}>
                 <th scope="row"><Link to={`/stock/${encodeURIComponent(stock.symbol)}`}>{stock.symbol}</Link></th>
                 <td>{field === "day_change_pct" ? <DayChange value={value} /> :
-                  value == null ? "—" : number.format(value)}</td>
+                  value == null ? "—" : field === "turnover" ? rupeeShort(value) : countShort(value)}</td>
               </tr>
             );
           })}</tbody>
         </table>}
     </section>
+  );
+}
+
+function Breadth({ breadth }: { breadth: Overview["breadth"] }) {
+  const total = breadth.advances + breadth.declines + breadth.unchanged;
+  const share = (n: number) => `${total ? (100 * n) / total : 0}%`;
+  return (
+    <Tile tone="well" className="breadth">
+      <h2 className="tile-head">Advances and declines</h2>
+      <dl className="big-counts">
+        <div><dt>advanced</dt><dd className="change change-up">{plain(breadth.advances)}</dd></div>
+        <div><dt>declined</dt><dd className="change change-down">{plain(breadth.declines)}</dd></div>
+        <div><dt>unchanged</dt><dd>{plain(breadth.unchanged)}</dd></div>
+      </dl>
+      {total > 0 && <div className="breadth-bar" aria-hidden="true">
+        <span className="bar-up" style={{ width: share(breadth.advances) }} />
+        <span className="bar-flat" style={{ width: share(breadth.unchanged) }} />
+        <span className="bar-down" style={{ width: share(breadth.declines) }} />
+      </div>}
+    </Tile>
   );
 }
 
@@ -167,52 +239,36 @@ export default function Market() {
     return () => controller.abort();
   }, []);
 
+  const lead = data?.indices[0];
+
   return (
     <div className="market-page">
-      <header><h1>Market overview</h1>
-        {data && <p className="muted">{formatAsOf(data.as_of)}</p>}
+      <header className="page-head">
+        <h1>Market overview</h1>
+        {data && <p className="muted"><time>{formatAsOf(data.as_of)}</time></p>}
       </header>
-      {failed && <p role="alert">Market overview is unavailable.</p>}
-      {!data && !failed && <p role="status">Loading market overview…</p>}
+      {failed && <State kind="error">Market overview is unavailable.</State>}
+      {!data && !failed && <State kind="loading">Loading market overview…</State>}
       {data && <>
-        <section>
-          <h2>Indices</h2>
-          {data.indices.length === 0 && <p className="muted">No index closes available.</p>}
-          <div className="index-grid">
-            {data.indices.map((index) => (
-              <article key={index.symbol} className="stock-card index-card">
-                <h3>{index.symbol}</h3>
-                <div><strong>{number.format(index.last_close)}</strong>
-                  <span aria-label="Day change"><DayChange value={index.day_change_pct} /></span>
-                </div>
-                <Trend closes={index.trend} />
-              </article>
-            ))}
-          </div>
-        </section>
-        <div className="market-summary">
-          <section className="stock-card">
-            <h2>Market breadth</h2>
-            <dl className="market-counts">
-              <div><dt>Advances</dt><dd className="stock-up">{number.format(data.breadth.advances)}</dd></div>
-              <div><dt>Declines</dt><dd className="stock-down">{number.format(data.breadth.declines)}</dd></div>
-              <div><dt>Unchanged</dt><dd>{number.format(data.breadth.unchanged)}</dd></div>
-            </dl>
-          </section>
-          <section className="stock-card">
-            <h2>52-week highs and lows</h2>
-            {data.highs_lows_52w.eligible > 0 ? <dl className="market-counts">
-              <div><dt>New highs</dt><dd>{number.format(data.highs_lows_52w.highs)}</dd></div>
-              <div><dt>New lows</dt><dd>{number.format(data.highs_lows_52w.lows)}</dd></div>
-            </dl> : <p className="muted">Waiting for a year of stock history.</p>}
-          </section>
-          <MoodCard mood={data.mood} />
+        {data.indices.length > 0 ? <TickerTape indices={data.indices} /> :
+          <State kind="empty">No index closes available.</State>}
+        <div className="bento">
+          <MoodTiles mood={data.mood} />
+          {lead && <LeadIndex index={lead} />}
+          <Breadth breadth={data.breadth} />
+          <Tile tone="pop" className="highs">
+            <h2 className="tile-head">52-week highs and lows</h2>
+            {data.highs_lows_52w.eligible > 0 ? <dl className="big-counts">
+              <div><dt>new highs</dt><dd>{plain(data.highs_lows_52w.highs)}</dd></div>
+              <div><dt>new lows</dt><dd>{plain(data.highs_lows_52w.lows)}</dd></div>
+            </dl> : <p>Waiting for a year of stock history.</p>}
+          </Tile>
         </div>
-        <div className="market-rankings">
+        <div className="rankings">
           <Ranking title="Top gainers" rows={data.gainers} field="day_change_pct" label="Day change" />
           <Ranking title="Top losers" rows={data.losers} field="day_change_pct" label="Day change" />
-          <Ranking title="Most active by volume" rows={data.most_active_by_volume} field="volume" label="Shares traded" />
-          <Ranking title="Most active by turnover" rows={data.most_active_by_turnover} field="turnover" label="Turnover (₹)" />
+          <Ranking title="Most traded" rows={data.most_active_by_volume} field="volume" label="Shares traded" />
+          <Ranking title="Biggest turnover" rows={data.most_active_by_turnover} field="turnover" label="Turnover" />
         </div>
       </>}
     </div>

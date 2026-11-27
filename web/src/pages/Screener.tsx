@@ -27,6 +27,7 @@ import {
   type ScreenResult,
   type Sort,
 } from "../screener";
+import { plain } from "../numbers";
 import { addToWatchlist, loadWatchlist } from "../watchlist";
 
 const GROUPS = [
@@ -35,12 +36,11 @@ const GROUPS = [
   { id: "technical", label: "Technical" },
 ] as const;
 const DEBOUNCE_MS = 300;
-const plain = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function cell(value: unknown): string {
   if (value == null) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  return typeof value === "number" ? plain.format(value) : String(value);
+  return typeof value === "number" ? plain(value) : String(value);
 }
 
 export default function Screener() {
@@ -191,9 +191,12 @@ export default function Screener() {
 
   return (
     <section className="screener-page">
-      <h1>Screener</h1>
-      <p className="muted">Every filter below must match.</p>
-      <label className="universe-picker">
+      <header className="page-head">
+        <div>
+          <h1>Screener</h1>
+          <p className="muted">Every filter below must match.</p>
+        </div>
+        <label className="universe-picker">
         Screen within{" "}
         <select value={universe} onChange={(e) => setUniverse(e.target.value as UniverseId)}>
           {universes.map((u) => (
@@ -202,7 +205,8 @@ export default function Screener() {
             </option>
           ))}
         </select>
-      </label>
+        </label>
+      </header>
       {universes.find((u) => u.id === universe)?.count === 0 && universe !== "all" && (
         <p className="muted">
           {universe === "watchlist"
@@ -219,7 +223,7 @@ export default function Screener() {
             <button
               key={preset.name}
               type="button"
-              className={`preset-chip ${activeScreenName === preset.name ? "active" : ""}`}
+              className={`chip ${activeScreenName === preset.name ? "active" : ""}`}
               title={preset.description}
               onClick={() => handleLoadPreset(preset)}
             >
@@ -234,7 +238,7 @@ export default function Screener() {
           {!isSaving ? (
             <button
               type="button"
-              className="watchlist-button save-screen-btn"
+              className="btn save-screen-btn"
               onClick={() => setIsSaving(true)}
             >
               Save screen
@@ -249,12 +253,12 @@ export default function Screener() {
                 onChange={(e) => setSaveName(e.target.value)}
                 autoFocus
               />
-              <button type="submit" className="watchlist-button">
+              <button type="submit" className="btn">
                 Save
               </button>
               <button
                 type="button"
-                className="watchlist-button"
+                className="btn"
                 onClick={() => {
                   setIsSaving(false);
                   setSaveName("");
@@ -282,14 +286,14 @@ export default function Screener() {
                         />
                         <button
                           type="button"
-                          className="watchlist-button btn-xs"
+                          className="btn btn-sm"
                           onClick={() => handleRenameScreen(s.id)}
                         >
                           OK
                         </button>
                         <button
                           type="button"
-                          className="watchlist-button btn-xs"
+                          className="btn btn-sm"
                           onClick={() => setEditingScreenId(null)}
                         >
                           Cancel
@@ -299,14 +303,14 @@ export default function Screener() {
                       <>
                         <button
                           type="button"
-                          className={`preset-chip ${activeScreenName === s.name ? "active" : ""}`}
+                          className={`chip ${activeScreenName === s.name ? "active" : ""}`}
                           onClick={() => handleLoadSavedScreen(s)}
                         >
                           {s.name}
                         </button>
                         <button
                           type="button"
-                          className="action-icon-btn"
+                          className="btn btn-ghost btn-sm"
                           aria-label={`Rename ${s.name}`}
                           title="Rename"
                           onClick={() => {
@@ -318,7 +322,7 @@ export default function Screener() {
                         </button>
                         <button
                           type="button"
-                          className="action-icon-btn"
+                          className="btn btn-ghost btn-sm"
                           aria-label={`Delete ${s.name}`}
                           title="Delete"
                           onClick={() => handleDeleteScreen(s.id, s.name)}
@@ -336,17 +340,17 @@ export default function Screener() {
       </section>
 
       <div className="screener-layout">
-        <aside className="screener-picker" aria-label="Filter picker">
+        <aside className="screener-picker tile tile-well" aria-label="Filter picker">
           {GROUPS.map((group) => (
             <div key={group.id}>
-              <h2>{group.label}</h2>
+              <h2 className="tile-head">{group.label}</h2>
               <ul>
                 {fields
                   .filter((f) => f.group === group.id)
                   .map((f) => (
                     <li key={f.id}>
                       <button
-                        className="watchlist-button"
+                        className="btn btn-ghost btn-sm picker-add"
                         type="button"
                         onClick={() => {
                           setActiveScreenName(null);
@@ -413,7 +417,7 @@ export default function Screener() {
                   )}
                   {field.unit && <span className="muted">{field.unit}</span>}
                   <button
-                    className="watchlist-button"
+                    className="btn btn-ghost btn-sm"
                     type="button"
                     aria-label={`Remove ${field.label} filter`}
                     onClick={() => {
@@ -428,11 +432,13 @@ export default function Screener() {
             })}
           </ul>
 
-          <p role="status">{result ? `${result.count} matches` : "Running screen…"}</p>
+          <p role="status" className="screener-count">
+            {result ? <><strong>{plain(result.count)}</strong> {result.count === 1 ? "match" : "matches"}</> : "Running screen…"}
+          </p>
 
           {result && result.rows.length > 0 && (
-            <div className="watchlist-panel">
-              <table className="watchlist-table" aria-label="Screener results">
+            <div className="table-wrap">
+              <table className="data-table" aria-label="Screener results">
                 <thead>
                   <tr>
                     {columns.map(({ id, label }) => (
@@ -441,7 +447,7 @@ export default function Screener() {
                         scope="col"
                         aria-sort={sort?.field === id ? (sort.ascending ? "ascending" : "descending") : undefined}
                       >
-                        <button className="watchlist-button" type="button" onClick={() => setSort(nextSort(sort, id))}>
+                        <button className="btn" type="button" onClick={() => setSort(nextSort(sort, id))}>
                           {label}
                           {sort?.field === id && <span aria-hidden="true"> {sort.ascending ? "↑" : "↓"}</span>}
                         </button>
@@ -465,7 +471,7 @@ export default function Screener() {
                       ))}
                       <td>
                         <button
-                          className="watchlist-button"
+                          className="btn"
                           type="button"
                           aria-label={`Add ${row.symbol} to watchlist`}
                           disabled={watched.has(row.symbol) || adding === row.symbol}
