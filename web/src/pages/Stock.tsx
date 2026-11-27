@@ -5,7 +5,7 @@ import { QuoteLabel, type DisplayPrice } from "../QuoteLabel";
 import SplitFlapText from "../vendor/react-bits/SplitFlapText";
 import { Change, State, Tile } from "../ui";
 import { addToWatchlist, loadWatchlist, removeFromWatchlist } from "../watchlist";
-import { currencyNote, freshness, fundamentalsGroups, type Fundamentals } from "../fundamentals";
+import { currencyNote, formatMultiple, freshness, fundamentalsGroups, type Fundamentals } from "../fundamentals";
 import {
   failedChecks,
   healthLine,
@@ -17,6 +17,7 @@ import {
   type Scorecard,
 } from "../scorecard";
 import StockChart, { type Bar } from "./StockChart";
+import StockPeers from "./StockPeers";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
 type Range = (typeof RANGES)[number];
@@ -48,6 +49,7 @@ const FORECAST_REASONS = {
 type ForecastReason = keyof typeof FORECAST_REASONS;
 
 type Detail = {
+  symbol: string;
   quote: DisplayPrice;
   stats: Record<string, number | null>;
   returns: Record<string, number | null>;
@@ -65,7 +67,6 @@ type Detail = {
 
 const price = rupee;
 const percentValue = percent;
-const times = (v: number) => `${plain(v)}×`;
 const STATS: [string, string, (v: number) => string][] = [
   ["high_52w", "52-week high", price],
   ["low_52w", "52-week low", price],
@@ -79,7 +80,7 @@ const STATS: [string, string, (v: number) => string][] = [
   ["macd", "MACD", plain],
   ["macd_signal", "MACD signal", plain],
   ["avg_volume_20d", "Avg volume (20d)", countShort],
-  ["volume_spike_ratio", "Volume vs average", times],
+  ["volume_spike_ratio", "Volume vs average", formatMultiple],
   ["volatility_20d", "Volatility (20d, yearly)", percentValue],
   ["atr_14", "ATR (14)", price],
   ["turnover", "Turnover", rupeeShort],
@@ -450,6 +451,7 @@ function StockDetails({ symbol }: { symbol: string }) {
       )}
       {detail?.scorecard && <ScorecardBlock card={detail.scorecard} flags={detail.red_flags} />}
       {detail && <FundamentalsBlock fundamentals={detail.fundamentals ?? null} />}
+      {detail && <StockPeers symbol={detail.symbol} />}
       {detail?.forecast && <ForecastBlock forecast={detail.forecast} />}
       {error && !stock && <State kind="error">{error}</State>}
       {stock && (

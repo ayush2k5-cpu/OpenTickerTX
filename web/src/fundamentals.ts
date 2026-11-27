@@ -26,41 +26,41 @@ type Key = Exclude<keyof Fundamentals, "fetched_at" | "latest_period" | "financi
 export type FundamentalsRow = { key: Key; label: string; value: string };
 export type FundamentalsGroup = { label: string; rows: FundamentalsRow[] };
 
-const times = (v: number) => `${plain(v)}×`;
+export const formatMultiple = (v: number) => `${plain(v)}×`;
 /** Market cap in whole crore with Indian grouping: ₹9,30,753 Cr */
-const crore = (v: number) => `₹${plain(Math.round(v / CRORE))} Cr`;
-const share = (v: number) => percent(Math.round(v * 1000) / 10);
-const growth = (v: number) => percentChange(Math.round(v * 1000) / 10);
+export const formatMarketCap = (v: number) => `₹${plain(Math.round(v / CRORE))} Cr`;
+export const formatRatioPercent = (v: number) => percent(Math.round(v * 1000) / 10);
+export const formatGrowthPercent = (v: number) => percentChange(Math.round(v * 1000) / 10);
 
 const GROUPS: [string, [Key, string, (v: number) => string][]][] = [
   [
     "Valuation",
     [
-      ["market_cap", "Market cap", crore],
-      ["pe", "P/E", times],
-      ["pb", "P/B", times],
-      ["ev_ebitda", "EV/EBITDA", times],
-      ["dividend_yield", "Dividend yield", share],
+      ["market_cap", "Market cap", formatMarketCap],
+      ["pe", "P/E", formatMultiple],
+      ["pb", "P/B", formatMultiple],
+      ["ev_ebitda", "EV/EBITDA", formatMultiple],
+      ["dividend_yield", "Dividend yield", formatRatioPercent],
     ],
   ],
   [
     "Growth",
     [
-      ["revenue_growth_1y", "Revenue growth (1y)", growth],
-      ["revenue_cagr_3y", "Revenue growth (3y, a year)", growth],
-      ["eps_growth_1y", "EPS growth (1y)", growth],
-      ["eps_cagr_3y", "EPS growth (3y, a year)", growth],
-      ["net_profit_growth_1y", "Profit growth (1y)", growth],
+      ["revenue_growth_1y", "Revenue growth (1y)", formatGrowthPercent],
+      ["revenue_cagr_3y", "Revenue growth (3y, a year)", formatGrowthPercent],
+      ["eps_growth_1y", "EPS growth (1y)", formatGrowthPercent],
+      ["eps_cagr_3y", "EPS growth (3y, a year)", formatGrowthPercent],
+      ["net_profit_growth_1y", "Profit growth (1y)", formatGrowthPercent],
     ],
   ],
   [
     "Profitability",
     [
-      ["roe", "ROE", share],
-      ["roce", "ROCE", share],
-      ["net_margin", "Net margin", share],
-      ["operating_margin", "Operating margin", share],
-      ["debt_to_equity", "Debt to equity", times],
+      ["roe", "ROE", formatRatioPercent],
+      ["roce", "ROCE", formatRatioPercent],
+      ["net_margin", "Net margin", formatRatioPercent],
+      ["operating_margin", "Operating margin", formatRatioPercent],
+      ["debt_to_equity", "Debt to equity", formatMultiple],
     ],
   ],
 ];
