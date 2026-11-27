@@ -65,7 +65,7 @@ def main() -> int:
         f"  --font-display: {tokens['font']['display']};\n"
         f"  --font-sans: {tokens['font']['sans']};\n  --tap: {tokens['tap']};\n{scale}\n}}\n\n"
         f':root[data-theme="dark"] {{\n  color-scheme: dark;\n'
-        f'{block(dark["colours"])}\n{block(dark["blocks"], "b")}\n}}\n'
+        f"{block(dark['colours'])}\n{block(dark['blocks'], 'b')}\n}}\n"
     )
     OUT.write_text(css, encoding="utf-8", newline="\n")
     print(f"wrote {OUT.relative_to(ROOT)}; {failures} contrast failure(s)")
