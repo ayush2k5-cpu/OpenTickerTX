@@ -41,7 +41,8 @@ describe("fundamentalsGroups", () => {
 
   it("shows multiples and crore", () => {
     expect(value(base, "pe")).toBe("18.04×");
-    expect(value(base, "market_cap")).toBe("₹5000.00 Cr");
+    expect(value(base, "market_cap")).toBe("₹5,000 Cr");
+    expect(value({ ...base, market_cap: 9.3075297e12 }, "market_cap")).toBe("₹9,30,753 Cr");
   });
 
   it("never shows a missing field as zero", () => {

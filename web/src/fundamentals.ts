@@ -1,5 +1,5 @@
 // Fundamentals rows for the stock page. The API sends ratios as fractions (0.15 is 15%).
-import { percent, percentChange, plain, rupeeShort } from "./numbers";
+import { CRORE, percent, percentChange, plain } from "./numbers";
 
 export type Fundamentals = {
   fetched_at: string | null;
@@ -27,6 +27,8 @@ export type FundamentalsRow = { key: Key; label: string; value: string };
 export type FundamentalsGroup = { label: string; rows: FundamentalsRow[] };
 
 const times = (v: number) => `${plain(v)}×`;
+/** Market cap in whole crore with Indian grouping: ₹9,30,753 Cr */
+const crore = (v: number) => `₹${plain(Math.round(v / CRORE))} Cr`;
 const share = (v: number) => percent(Math.round(v * 1000) / 10);
 const growth = (v: number) => percentChange(Math.round(v * 1000) / 10);
 
@@ -34,7 +36,7 @@ const GROUPS: [string, [Key, string, (v: number) => string][]][] = [
   [
     "Valuation",
     [
-      ["market_cap", "Market cap", rupeeShort],
+      ["market_cap", "Market cap", crore],
       ["pe", "P/E", times],
       ["pb", "P/B", times],
       ["ev_ebitda", "EV/EBITDA", times],
