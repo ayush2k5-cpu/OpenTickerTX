@@ -3,6 +3,7 @@ import { NavLink, Route, Routes } from "react-router";
 import { formatAsOf, refreshNotice, type RefreshStatus } from "./format";
 import { PAGES } from "./pages/registry";
 import StockSearch from "./StockSearch";
+import { ThemeToggle, Wordmark } from "./ui";
 
 type Health = { app_version: string; schema_version: number; data_as_of: string | null };
 
@@ -42,7 +43,7 @@ export default function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="brand">OpenTickerTX</span>
+        <NavLink to="/" className="brand-link" aria-label="OpenTickerTX home"><Wordmark /></NavLink>
         <StockSearch />
         <nav className="nav">
           {PAGES.filter((p) => p.navLabel).map((p) => (
@@ -51,7 +52,10 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <span className="badge">{health ? formatAsOf(health.data_as_of) : "Connecting..."}</span>
+        <div className="topbar-meta">
+          <span className="badge">{health ? formatAsOf(health.data_as_of) : "Connecting..."}</span>
+          <ThemeToggle />
+        </div>
       </header>
       {notice && (
         <div className={`notice notice-${notice.tone}`} role="status">

@@ -1,32 +1,166 @@
 .market-page {
-  max-width: 72rem;
+  max-width: 76rem;
   margin: 0 auto;
   display: grid;
-  gap: 1.25rem;
+  gap: var(--space-5);
   font-variant-numeric: tabular-nums;
 }
 
 .market-page p { margin: 0; }
-.market-page h2 { margin: 0 0 0.75rem; }
-.index-grid, .market-summary, .market-rankings { display: grid; gap: 0.75rem; }
-.index-grid { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); }
-.market-summary { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
-.market-rankings { grid-template-columns: repeat(auto-fit, minmax(min(27rem, 100%), 1fr)); }
 
-.index-card h3 { margin: 0; font-size: var(--fs-md); }
-.index-card > div { display: flex; gap: 0.75rem; align-items: baseline; flex-wrap: wrap; }
-.index-card strong, .market-counts dd { font-size: var(--fs-lg); }
-.index-card svg { display: block; width: 100%; height: 2rem; margin-top: 1rem; color: #91a8eb; }
-.market-counts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0; }
-.market-counts dt, .market-table thead { color: var(--muted); font-size: var(--fs-sm); }
-.market-counts dd { margin: 0; font-weight: 600; }
-.mood-card { display: grid; gap: 0.5rem; }
-.mood-card h2 { margin: 0; }
-.mood-gauge { width: 100%; max-width: 14rem; margin: 0 auto; }
-.mood-score { fill: currentColor; font-size: 2rem; font-weight: 700; }
-.mood-history { display: block; width: 100%; height: 3.5rem; color: #91a8eb; }
-.market-table { width: 100%; border-collapse: collapse; text-align: left; }
-.market-table :is(th, td) { padding: 0.45rem 0; }
+/* Index tape: an ink band across the page, items separated by air, not boxes. */
+.tape {
+  padding-block: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--b-ink);
+  color: var(--b-cream);
+  --c-up: var(--b-up);
+  --c-down: var(--b-down);
+  overflow: hidden;
+}
+
+.tape-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  white-space: nowrap;
+  font-size: var(--type-sm);
+}
+
+.tape-name { opacity: 0.75; }
+.tape-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Bento: mixed spans, one gap, no borders. 12 columns on desktop, 6 on tablet, 1 on a phone. */
+.bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 40rem) {
+  .bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .bento > * { grid-column: span 6; }
+  .bento > .score, .bento > .lead, .bento > .breadth, .bento > .highs { grid-column: span 3; }
+}
+
+@media (min-width: 64rem) {
+  .bento { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-4); }
+  .bento > .hero { grid-column: 1 / span 7; grid-row: span 2; }
+  .bento > .score, .bento > .lead { grid-column: span 5; }
+  .bento > .breadth { grid-column: span 7; }
+  .bento > .highs { grid-column: span 5; }
+}
+
+/* Hero: giant tonal type, mid letters on the deep block. */
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 22rem;
+  container-type: inline-size;
+}
+
+.hero .mega {
+  margin-top: auto;
+  color: var(--b-mid);
+  font-family: var(--font-display);
+  /* Sized to the block so the longest zone word fits on one line. */
+  font-size: min(var(--type-mega), 18cqi);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+}
+
+.hero-why { max-width: 34rem; font-size: var(--type-lg); }
+.hero-note { opacity: 0.8; font-size: var(--type-sm); }
+
+/* Score: a stat, its zone on a stacked bar, then the history. Deep on mid. */
+.score { display: grid; gap: var(--space-3); align-content: start; }
+
+.score-number {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-size: clamp(4rem, 10vw, 6rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.score-of { font-family: var(--font-sans); font-size: var(--type-sm); font-weight: 600; letter-spacing: 0; }
+
+.zone-track {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+}
+
+.zone-track span { background: color-mix(in srgb, var(--b-deep) 25%, transparent); }
+.zone-track span:first-child { border-radius: 2px 0 0 2px; }
+.zone-track span:last-of-type { border-radius: 0 2px 2px 0; }
+
+.zone-track i {
+  position: absolute;
+  top: -0.3rem;
+  bottom: -0.3rem;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--b-deep);
+}
+
+.zone-names {
+  display: flex;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--type-xs);
+  font-weight: 600;
+}
+
+.zone-names li { flex-basis: 0; min-width: 0; }
+.spark { display: block; width: 100%; height: 3rem; }
+
+/* Lead index: departure-board digits on ink. */
+.lead { display: grid; gap: var(--space-3); align-content: start; overflow: hidden; }
+.lead-flap { justify-content: flex-start; font-family: var(--font-display); font-weight: 800; }
+.lead-change { font-size: var(--type-sm); }
+.lead-spark {
+  width: calc(100% + 2 * var(--tile-pad));
+  height: 4.5rem;
+  margin: 0 calc(-1 * var(--tile-pad)) calc(-1 * var(--tile-pad));
+  color: var(--b-mid);
+}
+
+.breadth-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+  margin-top: var(--space-5);
+}
+
+.breadth-bar span { display: block; height: 100%; }
+.breadth-bar span:first-child { border-radius: 2px 0 0 2px; }
+.breadth-bar span:last-child { border-radius: 0 2px 2px 0; }
+.bar-up { background: var(--c-up); }
+.bar-down { background: var(--c-down); }
+.bar-flat { background: var(--c-border-input); }
+
+/* Rankings sit on the page itself: a display heading, then a hairline table. No card. */
+.rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: var(--space-6) var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 2px solid var(--c-text);
+}
+
+
+.market-table thead th { font-weight: 600; }
+.market-table :is(th, td) { padding-inline: 0; }
 .market-table :is(th, td):last-child { text-align: right; }
-.market-table tbody tr { border-top: 1px solid var(--border); }
-.market-table a { color: var(--accent); overflow-wrap: anywhere; }
+.market-table a { overflow-wrap: anywhere; }
