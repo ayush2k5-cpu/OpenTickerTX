@@ -2,14 +2,16 @@
 
 A free, open-source stock screener for Indian markets (NSE) that runs locally on your machine. Beginner friendly, youth-oriented, privacy-preserving, with no accounts, no subscription, and no hosted servers.
 
-OpenTickerTX provides technical, price, and volume market signals only. It never gives investment advice or price targets.
+It screens on price, volume, technical and fundamental filters, with stock charts, a six-pillar scorecard, red flags, peer compare, simple revenue and EPS trend estimates, a watchlist and a market overview. Fundamentals cover the Nifty 500.
+
+OpenTickerTX shows scores and signals only. It never gives investment advice or price targets.
 
 ---
 
 ## Requirements
 
 - **Python 3.12+**
-- **Node.js 20+** (with `npm`)
+- **Node.js 20.19+ or 22.12+** (with `npm`). The web tests need 22.12+, 24 or 26+
 
 ---
 
@@ -23,7 +25,7 @@ cd OpenTickerTX
 pip install -e .
 ```
 
-> **Note:** Run `pip install -e .` rather than a plain `pip install .`. A non-editable install cannot locate the `web/` directory when building the frontend assets. The first start will run `npm install` and build the web UI automatically, so internet access is required once during the initial start.
+> **Note:** Run `pip install -e .` rather than a plain `pip install .`. A non-editable install cannot locate the `web/` directory when building the frontend assets. The first start will run `npm ci --ignore-scripts` and build the web UI automatically, so internet access is required once during the initial start.
 
 ---
 
@@ -195,6 +197,10 @@ cd web
 npm test
 ```
 
+### Frontend Dev Server
+
+Start the API with `OPENTICKERTX_DEV=1 opentickertx start --no-browser` (PowerShell: `$env:OPENTICKERTX_DEV=1` first), then run `npm run dev` in `web/` and open `http://localhost:5173`. Without that variable the API refuses writes from the dev server.
+
 ### Code Formatting and Linting
 Python code must adhere to Ruff formatting and lint rules:
 ```bash
@@ -206,4 +212,4 @@ ruff check .
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT for OpenTickerTX's own code. See [LICENSE](LICENSE). The React Bits files in `web/src/vendor/react-bits/` are MIT + Commons Clause. See [THIRD_PARTY.md](THIRD_PARTY.md).
