@@ -1,7 +1,7 @@
-"""Record real yfinance responses as small test fixtures.
+"""Record real yfinance responses to compare shapes.
 
-Run by hand only (needs network). Keeps only the rows and info keys the adapter reads, so the
-fixtures stay small: they are for tests, not a data copy.
+Run by hand only (needs network). Writes to data/recorded/yfinance/ (git ignored). Never commit
+the output: test fixtures are made up.
 """
 
 import json
@@ -11,7 +11,7 @@ import yfinance
 
 from opentickertx.yfinance_source import BALANCE_ROWS, CASH_ROWS, INCOME_ROWS
 
-OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "yfinance"
+OUT = Path(__file__).resolve().parent.parent / "data" / "recorded" / "yfinance"
 SYMBOLS = ["HDFCBANK", "TCS", "INFY"]
 INFO_KEYS = [
     "marketCap",

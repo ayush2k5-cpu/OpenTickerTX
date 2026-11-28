@@ -1,8 +1,10 @@
 """Scorecard maths through the API, against the worked example in docs/ScorecardMaths.md."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -59,6 +61,18 @@ def test_scores_match_the_maths_note(scored, client, symbol):
     assert [p["score"] for p in card["pillars"]] == pillars
     assert card["overall"] == overall
     assert (flags["healthy"], flags["checked"], flags["total"]) == (healthy, checked, 9)
+
+
+@pytest.mark.parametrize("details", ["{", "{}", '{"pillars": {}}', None])
+def test_stock_with_corrupt_details_has_no_scorecard(client, seed, con, details):
+    seed.instruments("ALFA")
+    con.execute("INSERT INTO scores_latest (symbol, details) VALUES ('ALFA', ?)", [details])
+
+    response = client.get("/api/stocks/ALFA")
+
+    assert response.status_code == 200
+    assert response.json()["scorecard"] is None
+    assert response.json()["red_flags"] is None
 
 
 def test_peer_group_falls_back_to_all_covered_stocks(scored, client):
@@ -251,3 +265,18 @@ def test_price_update_rescores(scored, client):
     write_scores(scored.cursor())
     perf = client.get("/api/stocks/ECHO").json()["scorecard"]["pillars"][0]
     assert perf["score"] == 5.0
+
+
+def test_concurrent_score_rebuilds_both_succeed(scored):
+    start = Barrier(2)
+
+    def rebuild():
+        with scored.cursor() as cursor:
+            start.wait(timeout=5)
+            return write_scores(cursor)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rebuilds = [pool.submit(rebuild) for _ in range(2)]
+        assert [rebuild.result(timeout=5) for rebuild in rebuilds] == [len(EXPECTED)] * 2
+
+    assert scored.execute("SELECT count(*) FROM scores_latest").fetchone() == (len(EXPECTED),)

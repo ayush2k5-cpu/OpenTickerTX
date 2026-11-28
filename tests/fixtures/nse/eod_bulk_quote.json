@@ -1,0 +1,49 @@
+{
+ "tool": "get_bulk_quote",
+ "args": {
+  "symbols": [
+   "ACME",
+   "GLOBEX",
+   "INITECH"
+  ]
+ },
+ "is_error": false,
+ "content": {
+  "count": 3,
+  "quotes": [
+   {
+    "symbol": "ACME",
+    "close": 505.0,
+    "open": 500.0,
+    "high": 509.0,
+    "low": 496.0,
+    "prev_close": 500.0,
+    "pct_change": 1.0,
+    "volume": 250000,
+    "date": "2026-11-20"
+   },
+   {
+    "symbol": "GLOBEX",
+    "close": 202.0,
+    "open": 200.0,
+    "high": 206.0,
+    "low": 196.0,
+    "prev_close": 200.0,
+    "pct_change": 1.0,
+    "volume": 90000,
+    "date": "2026-11-20"
+   },
+   {
+    "symbol": "INITECH",
+    "close": 99.0,
+    "open": 100.0,
+    "high": 103.0,
+    "low": 96.0,
+    "prev_close": 100.0,
+    "pct_change": -1.0,
+    "volume": 40000,
+    "date": "2026-11-20"
+   }
+  ]
+ }
+}

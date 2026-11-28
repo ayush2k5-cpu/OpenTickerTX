@@ -1,8 +1,8 @@
-"""Record real NSE MCP responses as test fixtures.
+"""Record real NSE MCP responses to compare shapes.
 
 Run by hand only (needs network). Writes one JSON file per call into
-tests/fixtures/nse/ and prints the time each call took. Keep fixtures small:
-they are for tests, not a data copy.
+data/recorded/nse/ (git ignored) and prints the time each call took. Never commit
+the output: test fixtures are made up.
 """
 
 import asyncio
@@ -16,7 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 EOD = "https://mcp.nseindia.in/bhavcopy/cm/mcp"
 LIVE = "https://mcp.nseindia.in/cmmkt/mcp"
-OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "nse"
+OUT = Path(__file__).resolve().parent.parent / "data" / "recorded" / "nse"
 
 CALLS = {
     EOD: [

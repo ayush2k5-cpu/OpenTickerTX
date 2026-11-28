@@ -137,7 +137,7 @@ def test_update_takes_the_new_day_in_bulk_without_history(con, spy, source_dir, 
         "SELECT turnover FROM daily_bars WHERE symbol = 'AAA' AND date = ?", [TODAY]
     ).fetchone()[0]
     assert turnover == 20180.0
-    with TestClient(create_app(con, web_dist, r)) as client:
+    with TestClient(create_app(con, web_dist, r), base_url="http://127.0.0.1") as client:
         overview = client.get("/api/market/overview").json()
     assert [(row["symbol"], row["turnover"]) for row in overview["most_active_by_turnover"]] == [
         ("AAA", turnover)
@@ -251,6 +251,29 @@ def test_failed_instrument_list_records_the_run_and_stores_nothing(con, spy):
     assert "no network" in r.status()["last_error"]
 
 
+@pytest.mark.parametrize("step_failure", [False, True])
+def test_refresh_sanitizes_and_caps_stored_error(con, spy, monkeypatch, step_failure):
+    def fail(*args):
+        raise ConnectionError("bad\x00\n\r\t data\x1b\x7f\x85 " + "x" * 600)
+
+    if step_failure:
+        original = spy.fetch_bars
+        monkeypatch.setattr(
+            spy,
+            "fetch_bars",
+            lambda symbol, *args: fail() if symbol == "AAA" else original(symbol, *args),
+        )
+    else:
+        monkeypatch.setattr(spy, "list_instruments", fail)
+
+    assert refresher(con, spy).run() is False
+
+    error = con.execute("SELECT error FROM refresh_runs").fetchone()[0]
+    assert "bad\t data " in error
+    assert len(error) == 500
+    assert not any(c in error for c in "\x00\n\r\x1b\x7f\x85")
+
+
 def test_empty_history_keeps_listed_symbol_active_and_retries_on_update(con, spy, source_dir):
     original = (source_dir / "bars.json").read_text()
     (source_dir / "bars.json").write_text(json.dumps({"AAA": bars(DAYS)}))
@@ -295,18 +318,23 @@ def test_backfill_depth_is_clamped_to_the_source_window(con, spy):
 def test_interrupted_run_rows_are_closed_on_the_next_run(con, spy):
     con.execute(
         "INSERT INTO refresh_runs (started, kind, status) VALUES (now(), 'backfill', 'running')"
+        ", (now(), 'update', 'running'), (now(), 'fundamentals', 'running')"
     )
 
     refresher(con, spy).run()
 
-    assert con.execute("SELECT status FROM refresh_runs ORDER BY id").fetchall()[0] == (
-        "interrupted",
-    )
+    assert con.execute(
+        "SELECT kind, status, finished IS NULL FROM refresh_runs ORDER BY id LIMIT 3"
+    ).fetchall() == [
+        ("backfill", "interrupted", False),
+        ("update", "interrupted", False),
+        ("fundamentals", "running", True),
+    ]
 
 
 def test_refresh_endpoints(con, spy, web_dist):
     r = refresher(con, spy)
-    client = TestClient(create_app(con, web_dist, r))
+    client = TestClient(create_app(con, web_dist, r), base_url="http://127.0.0.1")
 
     idle = client.get("/api/refresh/status").json()
     assert idle["state"] == "idle" and idle["last_success"] is None and idle["last_error"] is None
@@ -322,7 +350,7 @@ def test_refresh_endpoints(con, spy, web_dist):
 
 def test_trigger_is_refused_while_a_run_is_in_progress(con, spy, web_dist):
     r = refresher(con, spy)
-    client = TestClient(create_app(con, web_dist, r))
+    client = TestClient(create_app(con, web_dist, r), base_url="http://127.0.0.1")
     r._lock.acquire()  # noqa: SLF001 - pretend a run holds the lock
 
     body = client.post("/api/refresh").json()

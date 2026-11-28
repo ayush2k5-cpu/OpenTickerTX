@@ -19,8 +19,10 @@ MAX_QUOTE_AGE = timedelta(minutes=3) + CACHE_TTL
 MARKET_OPEN = time(9, 15)
 MARKET_CLOSE = time(15, 30)
 logger = logging.getLogger(__name__)
+_warned_calendar_years: set[int] = set()
+_calendar_warning_lock = Lock()
 
-# NSE capital market circulars CMTR71775 and CMTR72260. Years without a calendar use closes.
+# NSE capital market circulars CMTR71775 and CMTR72260.
 TRADING_HOLIDAYS = {
     2026: {
         (1, 15),
@@ -46,10 +48,14 @@ TRADING_HOLIDAYS = {
 def _market_open(now: datetime) -> bool:
     local = now.astimezone(IST)
     holidays = TRADING_HOLIDAYS.get(local.year)
+    if holidays is None:
+        with _calendar_warning_lock:
+            if local.year not in _warned_calendar_years:
+                _warned_calendar_years.add(local.year)
+                logger.warning("Using weekday hours because %s has no holiday calendar", local.year)
     return (
-        holidays is not None
-        and local.weekday() < 5
-        and (local.month, local.day) not in holidays
+        local.weekday() < 5
+        and (holidays is None or (local.month, local.day) not in holidays)
         and MARKET_OPEN <= local.time() < MARKET_CLOSE
     )
 

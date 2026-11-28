@@ -137,7 +137,7 @@ def overview(con, tmp_path):
         con, FakeMarketSource(tmp_path), today=lambda: sessions[-1] + timedelta(days=1)
     )
     assert refresh.run()
-    with TestClient(create_app(con, refresher=refresh)) as client:
+    with TestClient(create_app(con, refresher=refresh), base_url="http://127.0.0.1") as client:
         return client.get("/api/market/overview").json(), sessions
 
 

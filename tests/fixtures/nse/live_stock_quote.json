@@ -1,0 +1,29 @@
+{
+ "tool": "cm_get_stock_quote",
+ "args": {
+  "symbol": "ACME"
+ },
+ "is_error": false,
+ "content": {
+  "updatedAt": "2026-11-20T16:00:30Z",
+  "stock": {
+   "type": "CM",
+   "symbol": "ACME",
+   "series": "EQ",
+   "openPrice": 500.0,
+   "highPrice": 509.0,
+   "lowPrice": 496.0,
+   "preClosePrice": 500.0,
+   "lastTradedPrice": 505.0,
+   "indicativeClosePrice": 0.0,
+   "change": 5.0,
+   "perChange": 1.0,
+   "volume": 250000,
+   "value": 12.625,
+   "fiftyTwoWeekHigh": 605.0,
+   "fiftyTwoWeekLow": 405.0,
+   "perChange30d": 5.0,
+   "latestTimestamp": "2026-11-20 16:00:28"
+  }
+ }
+}

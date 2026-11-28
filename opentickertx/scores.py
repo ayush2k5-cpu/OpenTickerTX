@@ -9,10 +9,12 @@ import json
 import math
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
+from threading import Lock
 
 PEER_MIN = 5
 PIOTROSKI_MIN = 6
 OVERALL_MIN = 4
+_write_scores_lock = Lock()
 
 # pillar id: [(input, lower is better)]
 RANKED: dict[str, list[tuple[str, bool]]] = {
@@ -249,38 +251,39 @@ PERIOD_FIELDS = [
 
 def write_scores(cur) -> int:
     """Rebuild scores_latest for every stock with fundamentals. Returns rows written."""
-    cols = [f"f.{k}" for k in FUND_INPUTS] + [f"m.{k}" for k in RANKED_SOURCES]
-    rows = cur.execute(
-        f"SELECT f.symbol, i.sector, f.yf_sector, {', '.join(cols)}"
-        " FROM fundamentals_latest f LEFT JOIN instruments i USING (symbol)"
-        " LEFT JOIN metrics_latest m USING (symbol)"
-    ).fetchall()
-    keys = ["industry", "yf_sector", *FUND_INPUTS, *RANKED_SOURCES]
-    stocks = {r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows}
-    years: dict[str, list[dict]] = {}
-    for r in cur.execute(
-        f"SELECT symbol, {', '.join(PERIOD_FIELDS)} FROM fundamental_periods"
-        " WHERE period_type = 'annual' ORDER BY symbol, period_end DESC"
-    ).fetchall():
-        bucket = years.setdefault(r[0], [])
-        if len(bucket) < 2:
-            bucket.append(dict(zip(PERIOD_FIELDS, r[1:], strict=True)))
-    pairs = {s: (y[0], y[1] if len(y) > 1 else None) for s, y in years.items()}
-    results = score_all(stocks, pairs)
-    marks = ", ".join("?" * (len(COLUMNS) + 1))
-    cur.execute("BEGIN")
-    try:
-        cur.execute("DELETE FROM scores_latest")
-        if results:
-            cur.executemany(
-                f"INSERT INTO scores_latest (symbol, {', '.join(COLUMNS)}) VALUES ({marks})",
-                [
-                    [s, *(json.dumps(r[c]) if c == "details" else r[c] for c in COLUMNS)]
-                    for s, r in results.items()
-                ],
-            )
-        cur.execute("COMMIT")
-    except Exception:
-        cur.execute("ROLLBACK")
-        raise
-    return len(results)
+    with _write_scores_lock:
+        cols = [f"f.{k}" for k in FUND_INPUTS] + [f"m.{k}" for k in RANKED_SOURCES]
+        rows = cur.execute(
+            f"SELECT f.symbol, i.sector, f.yf_sector, {', '.join(cols)}"
+            " FROM fundamentals_latest f LEFT JOIN instruments i USING (symbol)"
+            " LEFT JOIN metrics_latest m USING (symbol)"
+        ).fetchall()
+        keys = ["industry", "yf_sector", *FUND_INPUTS, *RANKED_SOURCES]
+        stocks = {r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows}
+        years: dict[str, list[dict]] = {}
+        for r in cur.execute(
+            f"SELECT symbol, {', '.join(PERIOD_FIELDS)} FROM fundamental_periods"
+            " WHERE period_type = 'annual' ORDER BY symbol, period_end DESC"
+        ).fetchall():
+            bucket = years.setdefault(r[0], [])
+            if len(bucket) < 2:
+                bucket.append(dict(zip(PERIOD_FIELDS, r[1:], strict=True)))
+        pairs = {s: (y[0], y[1] if len(y) > 1 else None) for s, y in years.items()}
+        results = score_all(stocks, pairs)
+        marks = ", ".join("?" * (len(COLUMNS) + 1))
+        cur.execute("BEGIN")
+        try:
+            cur.execute("DELETE FROM scores_latest")
+            if results:
+                cur.executemany(
+                    f"INSERT INTO scores_latest (symbol, {', '.join(COLUMNS)}) VALUES ({marks})",
+                    [
+                        [s, *(json.dumps(r[c]) if c == "details" else r[c] for c in COLUMNS)]
+                        for s, r in results.items()
+                    ],
+                )
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
+        return len(results)

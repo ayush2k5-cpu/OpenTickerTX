@@ -1,20 +1,22 @@
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 import threading
 import webbrowser
 from pathlib import Path
+from tomllib import TOMLDecodeError
 
 import uvicorn
 
 from opentickertx.api import create_app
-from opentickertx.config import Config, load_config
+from opentickertx.config import Config, InvalidConfigError, load_config
 from opentickertx.fundamentals import FundamentalsRefresher
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.refresh import Refresher
 from opentickertx.settings import get_fetch_universes, set_fetch_universes
-from opentickertx.store import open_store
+from opentickertx.store import NewerSchemaError, open_store
 from opentickertx.universes import refresh_universes
 from opentickertx.yfinance_source import YFinanceSource
 
@@ -22,18 +24,43 @@ HOST = "127.0.0.1"
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
+def load_cli_config() -> Config:
+    try:
+        return load_config()
+    except TOMLDecodeError as exc:
+        sys.exit(f"opentickertx: Invalid TOML in the config file: {exc}")
+    except InvalidConfigError as exc:
+        sys.exit(f"opentickertx: {exc}")
+
+
+def open_cli_store(db_path: Path):
+    try:
+        return open_store(db_path)
+    except NewerSchemaError as exc:
+        sys.exit(f"opentickertx: {exc}")
+
+
+def find_npm() -> str | None:
+    """npm from an absolute PATH folder only: Windows would also search the current folder."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(folder) and (npm := shutil.which(os.path.join(folder, "npm"))):
+            return npm
+    return None
+
+
 def ensure_ui_built() -> Path:
     dist = WEB_DIR / "dist"
     if (dist / "index.html").is_file():
         return dist
-    npm = shutil.which("npm")
+    npm = find_npm()
     if npm is None:
         sys.exit(
             "No built UI found and npm (Node.js) is not installed. "
             "Install Node.js, then run start again."
         )
     print("Building the UI (first run only)...")
-    for step in (["install"], ["run", "build"]):
+    # Exactly what the lock file pins, with no package install scripts.
+    for step in (["ci", "--ignore-scripts"], ["run", "build"]):
         if subprocess.run([npm, *step], cwd=WEB_DIR).returncode != 0:
             sys.exit(f"UI build failed at 'npm {' '.join(step)}'.")
     return dist
@@ -65,9 +92,9 @@ def load_universes(con, data_dir: Path) -> None:
 
 
 def start(port: int, open_browser: bool) -> None:
-    config = load_config()
+    config = load_cli_config()
+    con = open_cli_store(config.db_path)
     dist = ensure_ui_built()
-    con = open_store(config.db_path)
     refresher = make_refresher(config, con)
     app = create_app(con, dist, refresher)
 
@@ -96,8 +123,8 @@ def start(port: int, open_browser: bool) -> None:
 
 
 def update_fundamentals() -> None:
-    config = load_config()
-    con = open_store(config.db_path)
+    config = load_cli_config()
+    con = open_cli_store(config.db_path)
     fundamentals = make_fundamentals(con)
     if not fundamentals.run():
         sys.exit(f"Fundamentals update failed: {fundamentals.last_error()}\nOld data was kept.")
@@ -105,8 +132,8 @@ def update_fundamentals() -> None:
 
 
 def update() -> None:
-    config = load_config()
-    con = open_store(config.db_path)
+    config = load_cli_config()
+    con = open_cli_store(config.db_path)
     refresher = make_refresher(config, con)
     if not refresher.run():
         error = refresher.status()["last_error"]
@@ -135,7 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.fetch_universes is not None:
         if args.command is not None:
             parser.error("--fetch-universes is used without a command")
-        with open_store(load_config().db_path) as con:
+        with open_cli_store(load_cli_config().db_path) as con:
             set_fetch_universes(con, args.fetch_universes)
     elif args.command == "start":
         start(args.port, not args.no_browser)

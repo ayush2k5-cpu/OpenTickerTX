@@ -79,4 +79,6 @@ def web_dist(tmp_path):
 @pytest.fixture
 def client(con, web_dist) -> TestClient:
     source = FakeMarketSource(Path(__file__).parent / "fixtures")
-    return TestClient(create_app(con, web_dist, Refresher(con, source)))
+    return TestClient(
+        create_app(con, web_dist, Refresher(con, source)), base_url="http://127.0.0.1"
+    )

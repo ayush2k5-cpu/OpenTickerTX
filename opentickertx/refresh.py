@@ -9,6 +9,7 @@ trading day is missing.
 import logging
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextvars import copy_context
@@ -145,7 +146,8 @@ class Refresher:
         cur = self._con.cursor()
         now = datetime.now()
         cur.execute(
-            "UPDATE refresh_runs SET status = 'interrupted', finished = ? WHERE status = 'running'",
+            "UPDATE refresh_runs SET status = 'interrupted', finished = ?"
+            " WHERE status = 'running' AND kind IN ('backfill', 'update')",
             [now],
         )
         has_bars = cur.execute(
@@ -188,6 +190,8 @@ class Refresher:
                 )
         except Exception as e:
             status, error = "failed", f"{type(e).__name__}: {e}"
+        if error is not None:
+            error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
         cur.execute(
             "UPDATE refresh_runs SET finished = ?, status = ?, rows = ?, error = ? WHERE id = ?",
             [datetime.now(), status, rows, error, run_id],

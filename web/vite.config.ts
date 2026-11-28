@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { "/api": "http://127.0.0.1:8000" } },
+  // No CORS: other pages on this machine must not read the API through the dev proxy.
+  server: { cors: false, strictPort: true, proxy: { "/api": "http://127.0.0.1:8000" } },
   test: { environment: "node" },
 });

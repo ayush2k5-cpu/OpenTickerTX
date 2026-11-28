@@ -260,6 +260,7 @@ export default function Screener() {
                 type="text"
                 placeholder="Screen name"
                 aria-label="Screen name"
+                maxLength={100}
                 value={saveName}
                 onChange={(e) => setSaveName(e.target.value)}
                 autoFocus
@@ -291,6 +292,7 @@ export default function Screener() {
                         <input
                           type="text"
                           aria-label={`Rename ${s.name}`}
+                          maxLength={100}
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
                           autoFocus
