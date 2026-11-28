@@ -24,7 +24,7 @@ NSE terms of use: https://www.nseindia.in/nse-terms-of-use
 
 ### Decision
 
-Personal, local use only, the same stance as the NSE data: each user fetches into their own local file, nothing is redistributed, no fundamentals data is committed to the repository (only small trimmed test fixtures). It is an unofficial source and can break or change without warning; the adapter seam is the way out.
+Personal, local use only, the same stance as the NSE data: each user fetches into their own local file, nothing is redistributed, no fundamentals data is committed to the repository (test fixtures are made up). It is an unofficial source and can break or change without warning; the adapter seam is the way out.
 
 ## Nifty Indices constituent files (index members, company names)
 

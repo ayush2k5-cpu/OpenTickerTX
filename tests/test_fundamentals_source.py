@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class RecordedTicker:
-    """Stands in for yfinance.Ticker, built from a recorded fixture file."""
+    """Stands in for yfinance.Ticker, built from a made-up fixture file."""
 
     def __init__(self, symbol: str):
         data = json.loads((FIXTURES / "yfinance" / f"{symbol.lower()}.json").read_text())
@@ -30,7 +30,7 @@ def source():
 
 
 def test_statements_map_to_periods_newest_first(source):
-    periods = source.fetch_statements("TCS")
+    periods = source.fetch_statements("SOFTCO")
     annual = [p for p in periods if p.period_type == "annual"]
 
     assert len(annual) >= 4
@@ -43,7 +43,7 @@ def test_statements_map_to_periods_newest_first(source):
 
 
 def test_lender_has_no_operating_lines(source):
-    latest = next(p for p in source.fetch_statements("HDFCBANK") if p.period_type == "annual")
+    latest = next(p for p in source.fetch_statements("LENDCO") if p.period_type == "annual")
 
     assert latest.revenue is not None and latest.net_income is not None
     assert latest.operating_income is None
@@ -51,8 +51,8 @@ def test_lender_has_no_operating_lines(source):
 
 
 def test_snapshot_converts_dividend_yield_to_a_fraction(source):
-    snap = source.fetch_snapshot("TCS")
-    raw = RecordedTicker("TCS").info["dividendYield"]
+    snap = source.fetch_snapshot("SOFTCO")
+    raw = RecordedTicker("SOFTCO").info["dividendYield"]
 
     assert snap.dividend_yield == pytest.approx(raw / 100)
     assert snap.market_cap > 0 and snap.pe > 0
@@ -60,8 +60,8 @@ def test_snapshot_converts_dividend_yield_to_a_fraction(source):
 
 
 def test_statement_currency_is_kept(source):
-    assert source.fetch_snapshot("INFY").financial_currency == "USD"
-    assert {p.financial_currency for p in source.fetch_statements("INFY")} == {"USD"}
+    assert source.fetch_snapshot("USDCO").financial_currency == "USD"
+    assert {p.financial_currency for p in source.fetch_statements("USDCO")} == {"USD"}
 
 
 def test_fake_source_reads_fixture_and_raises_for_failing_symbols():

@@ -1,11 +1,11 @@
 # NSE MCP notes
-*Tested live on 2026-11-20 against both NSE MCP servers. Recorder: `scripts/RecordNseFixtures.py`. Fixtures: `tests/fixtures/nse/`.*
+*Tested live on 2026-11-20 against both NSE MCP servers. Recorder: `scripts/RecordNseFixtures.py`. Test fixtures in `tests/fixtures/nse/` are made up.*
 
 ## Connection
 - Python `mcp` SDK 2.3.0 works. Use `mcp.client.streamable_http.streamable_http_client(url)` (older name `streamablehttp_client` is gone) and `ClientSession(streams[0], streams[1])`. `InitializeResult.server_info` (snake case in 2.x). Closing logs a harmless "Session termination failed: 501"
 - Responses: one text content item holding JSON. Errors come back as normal JSON with an `error` key (for example `Symbol not found` for dates outside the window), not as MCP errors. One call raised `MCPError` once and the same calls then passed: treat it as transient and retry
 - Speed: 30 sequential `get_stock_history` calls in 16 s (about 0.5 s each), no throttling seen. `get_top_by_volume` took 15 s once; `cm_get_stock_quote` 6 s once. Use a 30 s timeout
-- Recorder: `scripts/RecordNseFixtures.py` (manual, network). Fixtures in `tests/fixtures/nse/`, 16 files, all small
+- Recorder: `scripts/RecordNseFixtures.py` (manual, network, output stays local). Fixtures in `tests/fixtures/nse/` copy the response shape with made-up values
 ## Tools (bhavcopy server `nse-bhavcopy-redis-mcp`, 21 tools; live server, 14 tools)
 - History: `get_stock_history(symbol, months<=3, endDate)` per symbol only, returns `next_end_date` for chaining. Window starts about 2021-11-22 (5 years). Fields: series, open, high, low, close, prevClose, ltp, volume, totalTradedValue; `deliveryQty` and `ch52WeekHigh/Low` read 0
 - **No whole-market-for-a-date call.** Backfill cost: about 3,100 equity symbols x 4 calls per year = about 12,500 calls, about 1.75 h at 0.5 s each sequential (about 30 min with 4 parallel). 5 years = 5 times that

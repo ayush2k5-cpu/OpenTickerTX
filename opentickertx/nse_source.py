@@ -7,7 +7,7 @@ import math
 import string
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
 from datetime import date, datetime
 
@@ -30,6 +30,35 @@ logger = logging.getLogger(__name__)
 
 class NseError(Exception):
     """The source answered, but with an error."""
+
+
+def _valid_bar_rows(
+    rows: Iterable[dict], *, index: bool = False
+) -> Iterator[tuple[dict, date, int]]:
+    today = datetime.now(IST).date()
+    skipped = 0
+    for row in rows:
+        volume = row.get("volume")
+        if index and volume is None:
+            volume = 0
+        try:
+            day = date.fromisoformat(row["date"])
+            prices = [row.get(key) for key in ("open", "high", "low", "close")]
+            valid = (
+                day <= today
+                and all(math.isfinite(price) and price > 0 for price in prices)
+                and row["high"] >= row["low"]
+                and math.isfinite(volume)
+                and volume >= 0
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if valid:
+            yield row, day, volume
+        else:
+            skipped += 1
+    if skipped:
+        logger.warning("Skipped %d invalid NSE bar rows", skipped)
 
 
 class _DropSessionTermination(logging.Filter):
@@ -209,7 +238,7 @@ class NseMcpSource:
         return sorted(found.values(), key=lambda i: i.symbol)
 
     def _history(self, tool: str, key: str, name: str, months: int, start: date, end: date):
-        """Rows for [start, end], walking backwards from `end` one window at a time."""
+        """Read history windows backwards from `end` through `start`."""
         rows: list[dict] = []
         cursor = end
         while cursor >= start:
@@ -221,41 +250,41 @@ class NseMcpSource:
                 if "not found" in str(e).lower():
                     break
                 raise
-            rows += [
-                r for r in data.get("data", []) if start <= date.fromisoformat(r["date"]) <= end
-            ]
+            rows.extend(data.get("data", []))
             nxt = data.get("next_end_date")
             if not nxt or date.fromisoformat(nxt) >= cursor:
                 break
             cursor = date.fromisoformat(nxt)
-        return sorted(rows, key=lambda r: r["date"])
+        return rows
 
     def fetch_bars(self, symbol: str, start: date, end: date) -> list[Bar]:
         rows = self._history("get_stock_history", "symbol", symbol, 3, start, end)
-        return [
+        # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
+        # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
+        rows = (r for r in rows if r.get("series") != "T0")
+        bars = [
             Bar(
                 symbol=symbol,
-                date=date.fromisoformat(r["date"]),
+                date=day,
                 open=r["open"],
                 high=r["high"],
                 low=r["low"],
                 close=r["close"],
                 prev_close=r.get("prevClose"),
-                volume=r["volume"],
+                volume=volume,
                 turnover=r.get("totalTradedValue"),
             )
-            for r in rows
-            # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
-            # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
-            if r.get("series") != "T0"
+            for r, day, volume in _valid_bar_rows(rows)
+            if start <= day <= end
         ]
+        return sorted(bars, key=lambda bar: bar.date)
 
     def fetch_index_bars(self, index: str, start: date, end: date) -> list[Bar]:
         rows = self._history("get_index_history", "indexName", index, 12, start, end)
-        return [
+        bars = [
             Bar(
                 symbol=index,
-                date=date.fromisoformat(r["date"]),
+                date=day,
                 open=r["open"],
                 high=r["high"],
                 low=r["low"],
@@ -263,31 +292,33 @@ class NseMcpSource:
                 prev_close=round(r["close"] - r["pointsChange"], 4)
                 if r.get("pointsChange") is not None
                 else None,
-                volume=r.get("volume") or 0,
+                volume=volume,
                 turnover=r["turnoverCr"] * 1e7 if r.get("turnoverCr") is not None else None,
             )
-            for r in rows
+            for r, day, volume in _valid_bar_rows(rows, index=True)
+            if start <= day <= end
         ]
+        return sorted(bars, key=lambda bar: bar.date)
 
     def fetch_latest_bars(self, symbols: list[str]) -> list[Bar]:
-        bars = []
+        rows = []
         for i in range(0, len(symbols), BULK_SIZE):
             data = self._call(EOD_URL, "get_bulk_quote", {"symbols": symbols[i : i + BULK_SIZE]})
-            bars += [
-                Bar(
-                    symbol=q["symbol"],
-                    date=date.fromisoformat(q["date"]),
-                    open=q["open"],
-                    high=q["high"],
-                    low=q["low"],
-                    close=q["close"],
-                    prev_close=q.get("prev_close"),
-                    volume=q["volume"],
-                    turnover=q["close"] * q["volume"],
-                )
-                for q in data.get("quotes", [])
-            ]
-        return bars
+            rows.extend(data.get("quotes", []))
+        return [
+            Bar(
+                symbol=q["symbol"],
+                date=day,
+                open=q["open"],
+                high=q["high"],
+                low=q["low"],
+                close=q["close"],
+                prev_close=q.get("prev_close"),
+                volume=volume,
+                turnover=q["close"] * volume,
+            )
+            for q, day, volume in _valid_bar_rows(rows)
+        ]
 
     def fetch_quotes(self, symbols: list[str]) -> list[Quote]:
         quotes = []
@@ -324,9 +355,7 @@ class NseMcpSource:
             if kind not in {"split", "bonus", "dividend"}:
                 kind = "other"
             factor = row.get("adjustmentFactor")
-            if kind in {"split", "bonus"} and (
-                factor is None or not math.isfinite(factor) or factor <= 0
-            ):
+            if kind in {"split", "bonus"} and (factor is None or not 0.001 <= factor <= 1000):
                 raise NseError(f"{symbol}: invalid {kind} adjustment factor for {ex_date}")
             actions.append(
                 CorporateAction(

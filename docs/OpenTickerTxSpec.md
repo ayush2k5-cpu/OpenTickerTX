@@ -148,7 +148,7 @@ The repo is public under MIT and ships no NSE data. Each user fetches their own 
 
 **Test seams (agreed 2026-11-20):**
 1. **HTTP API seam (main).** Seed a temp database through the real refresh job using the fake MarketSource fed by fixture bars, then call the API through FastAPI's test client. This one seam covers store, refresh, adjustment, metrics, screener, mood and watchlist.
-2. **MarketSource contract seam.** The NSE MCP adapter is tested against recorded real responses saved as fixtures (recorded in the spike). One live smoke test, marked and skipped by default, calls the real servers on demand.
+2. **MarketSource contract seam.** The NSE MCP adapter is tested against made-up responses saved as fixtures, in the shape seen in the spike. One live smoke test, marked and skipped by default, calls the real servers on demand.
 3. **Maths seam.** Metrics and mood functions are tested directly against small hand-checked series (for example a known RSI series), because a maths error can hide behind plausible API output.
 
 - UI: Vitest only for pure UI logic (filter-builder state, number formatting). No end-to-end browser suite in week 1; a `/check verify` run drives the real app at the end of week 1.

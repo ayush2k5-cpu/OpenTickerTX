@@ -1,0 +1,53 @@
+{
+ "tool": "cm_get_equity_stocks",
+ "args": {
+  "limit": 5,
+  "symbolFilter": "AC"
+ },
+ "is_error": false,
+ "content": {
+  "segment": "EQUITY",
+  "updatedAt": "2026-11-20T16:00:30Z",
+  "returned": 2,
+  "stocks": [
+   {
+    "type": "CM",
+    "symbol": "ACME",
+    "series": "EQ",
+    "openPrice": 500.0,
+    "highPrice": 509.0,
+    "lowPrice": 496.0,
+    "preClosePrice": 500.0,
+    "lastTradedPrice": 505.0,
+    "indicativeClosePrice": 0.0,
+    "change": 5.0,
+    "perChange": 1.0,
+    "volume": 250000,
+    "value": 12.625,
+    "fiftyTwoWeekHigh": 605.0,
+    "fiftyTwoWeekLow": 405.0,
+    "perChange30d": 5.0,
+    "latestTimestamp": "2026-11-20 16:00:28"
+   },
+   {
+    "type": "CM",
+    "symbol": "ACMEINFRA",
+    "series": "BE",
+    "openPrice": 50.0,
+    "highPrice": 53.0,
+    "lowPrice": 46.0,
+    "preClosePrice": 50.0,
+    "lastTradedPrice": 49.0,
+    "indicativeClosePrice": 0.0,
+    "change": -1.0,
+    "perChange": -2.0,
+    "volume": 250000,
+    "value": 1.225,
+    "fiftyTwoWeekHigh": 149.0,
+    "fiftyTwoWeekLow": -51.0,
+    "perChange30d": 5.0,
+    "latestTimestamp": "2026-11-20 16:00:28"
+   }
+  ]
+ }
+}
