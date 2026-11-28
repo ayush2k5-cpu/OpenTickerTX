@@ -37,6 +37,12 @@ def test_serves_built_files(ui):
         "/assets/NUL",
         "/assets/con.txt",
         "/COM1/file",
+        "/COM%C2%B9/file",
+        "/COM%C2%B2",
+        "/COM%C2%B3.txt",
+        "/assets/lpt%C2%B9",
+        "/assets/LPT%C2%B2.js",
+        "/LPT%C2%B3/x",
     ],
 )
 def test_paths_outside_the_ui_are_never_touched(ui, monkeypatch, path):

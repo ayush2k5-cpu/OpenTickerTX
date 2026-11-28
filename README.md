@@ -11,7 +11,7 @@ OpenTickerTX shows scores and signals only. It never gives investment advice or 
 ## Requirements
 
 - **Python 3.12+**
-- **Node.js 20.19+ or 22.12+** (with `npm`). The web tests need 22.12+, 24 or 26+
+- **Node.js** 20.19 or a later 20.x, or 22.12 and newer (with `npm`). The web tests need 22.12 or a later 22.x, 24.x, or 26 and newer
 
 ---
 

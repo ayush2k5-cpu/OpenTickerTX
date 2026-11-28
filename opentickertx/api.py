@@ -30,7 +30,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
 }
 DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-DEVICE_NAMES |= {f"{port}{n}" for port in ("COM", "LPT") for n in "123456789"}
+DEVICE_NAMES |= {f"{port}{n}" for port in ("COM", "LPT") for n in "123456789¹²³"}
 
 
 def is_plain_relative_path(path: str) -> bool:
