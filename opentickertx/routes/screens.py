@@ -1,7 +1,8 @@
+import logging
 from threading import Lock
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 
 from opentickertx.presets import PRESETS
 from opentickertx.routes.deps import Con
@@ -10,6 +11,7 @@ from opentickertx.screener import ScreenDefinition
 presets_router = APIRouter(prefix="/api/presets")
 screens_router = APIRouter(prefix="/api/screens")
 write_lock = Lock()
+logger = logging.getLogger(__name__)
 
 
 class PresetResponse(BaseModel):
@@ -19,12 +21,12 @@ class PresetResponse(BaseModel):
 
 
 class SavedScreenCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=100)
     definition: ScreenDefinition
 
 
 class SavedScreenUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=100)
     definition: ScreenDefinition | None = None
 
 
@@ -53,7 +55,11 @@ def list_screens(con: Con) -> list[SavedScreenResponse]:
     ).fetchall()
     result = []
     for id_, name, def_json in rows:
-        parsed_def = ScreenDefinition.model_validate_json(def_json)
+        try:
+            parsed_def = ScreenDefinition.model_validate_json(def_json)
+        except ValidationError:
+            logger.warning("Skipping invalid saved screen %s", id_)
+            continue
         result.append(SavedScreenResponse(id=id_, name=name, definition=parsed_def))
     return result
 

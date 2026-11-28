@@ -17,26 +17,28 @@ from opentickertx.source import Quote
 @pytest.fixture
 def quote_api(con):
     now = datetime.fromisoformat("2026-11-20T04:30:00+00:00")
+    quote_age = timedelta(minutes=2)
     calls = []
 
     class QuoteSource(FakeMarketSource):
         def fetch_quotes(self, symbols):
             calls.append(symbols)
             return [
-                Quote(symbol, 55, 2.5, now - timedelta(minutes=2))
-                for symbol in symbols
-                if symbol == "AAA"
+                Quote(symbol, 55, 2.5, now - quote_age) for symbol in symbols if symbol == "AAA"
             ]
 
     source = QuoteSource(Path(__file__).parent / "fixtures")
     refresh = Refresher(con, source, today=lambda: date(2026, 11, 19))
     assert refresh.run()
 
-    def move_clock(instant):
-        nonlocal now
+    def move_clock(instant, *, age=timedelta(minutes=2)):
+        nonlocal now, quote_age
         now = datetime.fromisoformat(instant)
+        quote_age = age
 
-    with TestClient(create_app(con, refresher=refresh, quote_clock=lambda: now)) as client:
+    with TestClient(
+        create_app(con, refresher=refresh, quote_clock=lambda: now), base_url="http://127.0.0.1"
+    ) as client:
         assert client.post("/api/watchlist", json={"symbol": "AAA"}).status_code == 204
         yield client, calls, move_clock
 
@@ -87,6 +89,27 @@ def test_closed_market_uses_close_without_fetching(quote_api, instant):
     } == quote
     assert client.get("/api/watchlist").json()[0]["quote"] == quote
     assert calls == []
+
+
+def test_missing_holiday_calendar_uses_fresh_weekday_quotes(quote_api, monkeypatch, caplog):
+    client, calls, move_clock = quote_api
+    monkeypatch.setattr(quote_module, "_warned_calendar_years", set())
+    url = "/api/stocks/AAA"
+
+    move_clock("2027-01-04T10:00:00+05:30")
+    assert client.get(url).json()["quote"]["label"] == "delayed"
+
+    move_clock("2027-01-05T10:00:00+05:30", age=timedelta(minutes=10))
+    assert client.get(url).json()["quote"]["label"] == "close"
+    assert calls == [["AAA"], ["AAA"]]
+
+    move_clock("2027-01-09T10:00:00+05:30")
+    assert client.get(url).json()["quote"]["label"] == "close"
+    assert calls == [["AAA"], ["AAA"]]
+    warnings = [record for record in caplog.records if record.name == quote_module.__name__]
+    (warning,) = warnings
+    assert warning.levelname == "WARNING"
+    assert "2027" in warning.getMessage()
 
 
 def test_watchlist_requests_quotes_only_for_price_rows(quote_api, seed):

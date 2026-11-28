@@ -1,5 +1,11 @@
+import io
+import urllib.error
+import urllib.request
+import urllib.response
 from datetime import date
+from email.message import Message
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,6 +31,38 @@ FILES = {
 
 def fake_fetch(url: str) -> str:
     return FILES[url.rsplit("/", 1)[1]]
+
+
+def test_fetch_csv_rejects_oversized_index_list(monkeypatch):
+    def open_index(request, *, timeout):
+        assert timeout == 30
+        return io.BytesIO(b"x" * (2 * 1024 * 1024 + 2))
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda handler: SimpleNamespace(open=open_index)
+    )
+
+    with pytest.raises(ValueError, match="^Index list too large$"):
+        universes.fetch_csv(universes.BASE_URL + "ind_nifty50list.csv")
+
+
+@pytest.mark.parametrize("target", ["https://example.com/list.csv", "http://www.niftyindices.com/"])
+def test_fetch_csv_refuses_unsafe_redirect(monkeypatch, target):
+    url = universes.BASE_URL + "ind_nifty50list.csv"
+
+    def redirect(handler, request):
+        assert request.full_url == url
+        headers = Message()
+        headers["Location"] = target
+        response = urllib.response.addinfourl(io.BytesIO(), headers, url, 302)
+        response.msg = "Found"
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", redirect)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", redirect)
+
+    with pytest.raises(urllib.error.HTTPError, match="Index list redirect refused"):
+        universes.fetch_csv(url)
 
 
 @pytest.fixture
@@ -230,7 +268,7 @@ def test_cli_setting_and_manual_csv(tmp_path, monkeypatch, fetch_calls, web_dist
     monkeypatch.setattr(cli, "ensure_ui_built", lambda: web_dist)
 
     def serve(app, **kwargs):
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             assert client.get("/api/settings").json() == {"fetch_universes": "off"}
             assert client.get("/api/screener/universes").json() == [
                 {"id": "all", "label": "All stocks", "count": 1},

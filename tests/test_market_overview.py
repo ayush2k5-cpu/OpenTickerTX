@@ -61,7 +61,7 @@ def market(con, tmp_path):
     # Refresh on a fixture holiday: every symbol's history ends before the run date.
     refresh = Refresher(con, source, today=lambda: SESSION + timedelta(days=1))
     assert refresh.run()
-    with TestClient(create_app(con, refresher=refresh)) as client:
+    with TestClient(create_app(con, refresher=refresh), base_url="http://127.0.0.1") as client:
         response = client.get(OVERVIEW)
         assert response.status_code == 200
         return response.json()

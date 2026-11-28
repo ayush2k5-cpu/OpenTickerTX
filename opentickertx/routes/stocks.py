@@ -105,18 +105,23 @@ def _scorecard(cursor, symbol: str) -> tuple[dict | None, dict | None]:
     if row is None:
         return None, None
     data = dict(zip([c[0] for c in cursor.description], row, strict=True))
-    details = json.loads(data["details"])
-    pillars = []
-    for pillar in PILLARS:
-        entry = {"id": pillar, "score": data[pillar]}
-        if pillar in details["pillars"]:
-            entry["inputs"] = details["pillars"][pillar]
-        elif pillar == "entry_point":
-            entry["inputs"] = [
-                {"id": key, "value": details["entry_point"]["values"][key], "subscore": sub}
-                for key, sub in details["entry_point"]["subscores"].items()
-            ]
-        pillars.append(entry)
+    try:
+        details = json.loads(data["details"])
+        pillars = []
+        for pillar in PILLARS:
+            entry = {"id": pillar, "score": data[pillar]}
+            if pillar == "entry_point":
+                entry_point = details["entry_point"]
+                entry["inputs"] = [
+                    {"id": key, "value": entry_point["values"][key], "subscore": sub}
+                    for key, sub in entry_point["subscores"].items()
+                ]
+            elif pillar != "red_flags":
+                entry["inputs"] = details["pillars"][pillar]
+            pillars.append(entry)
+        checks = {key: details["checks"][key] for key in CHECKS}
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return None, None
     scorecard = {
         "overall": data["overall"],
         "peer": {
@@ -126,7 +131,6 @@ def _scorecard(cursor, symbol: str) -> tuple[dict | None, dict | None]:
         },
         "pillars": pillars,
     }
-    checks = details["checks"]
     red_flags = {
         "healthy": data["piotroski_healthy"],
         "checked": data["piotroski_checked"],

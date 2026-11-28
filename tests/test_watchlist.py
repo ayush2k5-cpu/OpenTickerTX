@@ -30,6 +30,13 @@ def test_add_unknown_watchlist_symbol_returns_404(client):
     assert watched_symbols(client) == []
 
 
+def test_watchlist_rejects_oversized_inputs(client):
+    long_symbol = "X" * 33
+    assert client.post("/api/watchlist", json={"symbol": long_symbol}).status_code == 422
+    assert client.put("/api/watchlist/order", json={"symbols": [long_symbol]}).status_code == 422
+    assert client.put("/api/watchlist/order", json={"symbols": ["X"] * 10001}).status_code == 422
+
+
 def test_remove_watchlist_symbol(client, seed):
     seed.instruments("FIRST", "SECOND")
     seed.watchlist("FIRST", "SECOND")
@@ -51,7 +58,9 @@ def test_watchlist_order_survives_restart(client, seed, con, tmp_path):
     con.close()
     with open_store(tmp_path / "data" / "test.duckdb") as reopened:
         source = FakeMarketSource(Path(__file__).parent / "fixtures")
-        with TestClient(create_app(reopened, refresher=Refresher(reopened, source))) as restarted:
+        with TestClient(
+            create_app(reopened, refresher=Refresher(reopened, source)), base_url="http://127.0.0.1"
+        ) as restarted:
             assert watched_symbols(restarted) == order
 
 

@@ -7,17 +7,20 @@ Terms and the decision to fetch are recorded in docs/DataSources.md.
 
 import csv
 import io
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import duckdb
 
 from opentickertx.settings import get_fetch_universes
 
 BASE_URL = "https://www.niftyindices.com/IndexConstituent/"
+MAX_CSV_BYTES = 2 * 1024 * 1024
 
 # Screener universe id, index name stored in index_members, file name.
 INDEXES = [
@@ -36,10 +39,30 @@ class Constituent:
     industry: str | None
 
 
+def _is_index_url(url: str) -> bool:
+    target = urlsplit(url)
+    return target.scheme == "https" and target.hostname == "www.niftyindices.com"
+
+
+class _IndexRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_index_url(newurl):
+            raise urllib.error.HTTPError(
+                req.full_url, code, "Index list redirect refused", headers, fp
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_csv(url: str) -> str:
+    if not _is_index_url(url):
+        raise ValueError("Invalid index list URL")
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 OpenTickerTX"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8-sig")
+    opener = urllib.request.build_opener(_IndexRedirectHandler())
+    with opener.open(request, timeout=30) as response:
+        data = response.read(MAX_CSV_BYTES + 1)
+        if len(data) > MAX_CSV_BYTES:
+            raise ValueError("Index list too large")
+        return data.decode("utf-8-sig")
 
 
 def parse_constituents(text: str) -> list[Constituent]:

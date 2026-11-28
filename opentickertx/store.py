@@ -219,6 +219,10 @@ MIGRATIONS: list[str] = [
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
+class NewerSchemaError(RuntimeError):
+    pass
+
+
 def schema_version(con: duckdb.DuckDBPyConnection) -> int:
     row = con.execute("SELECT max(version) FROM schema_version").fetchone()
     return row[0] or 0
@@ -227,6 +231,11 @@ def schema_version(con: duckdb.DuckDBPyConnection) -> int:
 def migrate(con: duckdb.DuckDBPyConnection) -> int:
     con.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY)")
     current = schema_version(con)
+    if current > SCHEMA_VERSION:
+        raise NewerSchemaError(
+            f"The data file is from a newer OpenTickerTX version "
+            f"(schema {current}; this version supports up to {SCHEMA_VERSION})."
+        )
     for version, sql in enumerate(MIGRATIONS[current:], start=current + 1):
         con.execute("BEGIN")
         try:
@@ -243,7 +252,11 @@ def open_store(db_path: Path) -> duckdb.DuckDBPyConnection:
     """Create the folder, open or create the database file, and bring it to the latest schema."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path))
-    migrate(con)
+    try:
+        migrate(con)
+    except Exception:
+        con.close()
+        raise
     return con
 
 

@@ -154,3 +154,30 @@ def test_saved_screens_crud_lifecycle(client):
     remaining = client.get("/api/screens").json()
     assert len(remaining) == 1
     assert remaining[0]["name"] == "Second Screen"
+
+
+def test_list_screens_skips_invalid_stored_definition(client, con, caplog):
+    valid = client.post("/api/screens", json={"name": "Valid", "definition": {}})
+    assert valid.status_code == 201
+    invalid_id = con.execute(
+        "INSERT INTO saved_screens (name, definition) VALUES (?, ?) RETURNING id",
+        ["Private name", '{"universe": "private universe"}'],
+    ).fetchone()[0]
+
+    response = client.get("/api/screens")
+
+    assert response.status_code == 200
+    assert response.json() == [valid.json()]
+    assert caplog.messages == [f"Skipping invalid saved screen {invalid_id}"]
+
+
+def test_saved_screen_names_are_limited_to_100_characters(client):
+    name = "x" * 100
+    response = client.post("/api/screens", json={"name": name, "definition": {}})
+    assert response.status_code == 201
+    screen_id = response.json()["id"]
+
+    assert (
+        client.post("/api/screens", json={"name": name + "x", "definition": {}}).status_code == 422
+    )
+    assert client.put(f"/api/screens/{screen_id}", json={"name": name + "x"}).status_code == 422

@@ -1,13 +1,15 @@
 from threading import Lock
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from opentickertx.quotes import DisplayPrice, display_price
 from opentickertx.routes.deps import Con, Quotes
 
 router = APIRouter(prefix="/api/watchlist")
 write_lock = Lock()
+WatchlistSymbol = Annotated[str, Field(max_length=32)]
 
 
 class WatchlistRow(BaseModel):
@@ -21,11 +23,11 @@ class WatchlistRow(BaseModel):
 
 
 class WatchlistAdd(BaseModel):
-    symbol: str
+    symbol: WatchlistSymbol
 
 
 class WatchlistOrder(BaseModel):
-    symbols: list[str]
+    symbols: list[WatchlistSymbol] = Field(max_length=10000)
 
 
 @router.get("")
