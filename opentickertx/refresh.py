@@ -1,4 +1,4 @@
-"""Refresh job: first-run backfill and daily update through one code path.
+"""Price refresh jobs for first-run backfill, daily updates and older history.
 
 Each symbol's history is fetched whole, then written in one transaction, so an interrupted run
 leaves a symbol either complete or absent. Symbols with no bars are fetched from the backfill
@@ -22,7 +22,7 @@ from opentickertx.mood import write_mood
 from opentickertx.nse_source import McpSessions
 from opentickertx.scores import write_scores
 from opentickertx.source import Bar, CorporateAction, MarketSource
-from opentickertx.store import read_bars, replace_corporate_actions
+from opentickertx.store import insert_bars, read_bars, replace_corporate_actions
 
 SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
@@ -83,27 +83,32 @@ class Refresher:
     def source(self) -> MarketSource:
         return self._source
 
-    def run(self) -> bool:
+    def run(self, *, history_years: int | None = None) -> bool:
         """Blocking run for the CLI. True when every step succeeded."""
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("a refresh is already running")
         try:
-            return self._execute()
+            return self._execute(history_years)
         finally:
             self._lock.release()
 
-    def start_background(self) -> bool:
+    def start_background(self, *, history_years: int | None = None) -> bool:
         """Start a run on a thread. False when one is already running."""
         if not self._lock.acquire(blocking=False):
             return False
+        self._progress = self._new_progress("history" if history_years is not None else None)
 
         def target() -> None:
             try:
-                self._execute()
+                self._execute(history_years)
             finally:
                 self._lock.release()
 
-        threading.Thread(target=target, daemon=True).start()
+        try:
+            threading.Thread(target=target, daemon=True).start()
+        except Exception:
+            self._lock.release()
+            raise
         return True
 
     def needs_backfill(self) -> bool:
@@ -116,6 +121,8 @@ class Refresher:
         return row[1] == 0 or row[0] > 0
 
     def status(self) -> dict:
+        running = self._lock.locked()
+        p = self._progress
         cur = self._con.cursor()
         last_success = cur.execute(
             "SELECT max(finished) FROM refresh_runs WHERE status = 'success'"
@@ -124,8 +131,10 @@ class Refresher:
             "SELECT status, error FROM refresh_runs WHERE status <> 'running'"
             " ORDER BY id DESC LIMIT 1"
         ).fetchone()
-        running = self._lock.locked()
-        p = self._progress
+        history_start = cur.execute(
+            "SELECT min(b.date) FROM daily_bars b JOIN instruments i USING (symbol)"
+            " WHERE NOT i.is_index"
+        ).fetchone()[0]
         return {
             "state": "running" if running else "idle",
             "kind": p["kind"] if running else None,
@@ -140,21 +149,24 @@ class Refresher:
             "progress": self.progress_line() if running else None,
             "last_success": last_success.isoformat() if last_success else None,
             "last_error": last[1] if last and last[0] == "failed" else None,
+            "history_start": history_start.isoformat() if history_start else None,
         }
 
-    def _execute(self) -> bool:
+    def _execute(self, history_years: int | None) -> bool:
         cur = self._con.cursor()
         now = datetime.now()
         cur.execute(
             "UPDATE refresh_runs SET status = 'interrupted', finished = ?"
-            " WHERE status = 'running' AND kind IN ('backfill', 'update')",
+            " WHERE status = 'running' AND kind IN ('backfill', 'update', 'history')",
             [now],
         )
-        has_bars = cur.execute(
-            "SELECT count(*) FROM daily_bars b JOIN instruments i USING (symbol)"
-            " WHERE NOT i.is_index"
-        ).fetchone()[0]
-        kind = "update" if has_bars else "backfill"
+        kind = "history"
+        if history_years is None:
+            has_bars = cur.execute(
+                "SELECT 1 FROM daily_bars b JOIN instruments i USING (symbol)"
+                " WHERE NOT i.is_index LIMIT 1"
+            ).fetchone()
+            kind = "update" if has_bars else "backfill"
         self._progress = self._new_progress(kind)
         self._aborted = False
         run_id = cur.execute(
@@ -166,7 +178,10 @@ class Refresher:
         sessions = McpSessions()
         try:
             try:
-                rows, errors = sessions.run(self._refresh, cur)
+                if history_years is None:
+                    rows, errors = sessions.run(self._refresh, cur)
+                else:
+                    rows, errors = sessions.run(self._download_history, cur, history_years)
             finally:
                 try:
                     close = getattr(self._source, "close", None)
@@ -174,7 +189,7 @@ class Refresher:
                         sessions.run(close)
                 finally:
                     sessions.close()
-            if not self._aborted:
+            if not self._aborted or kind == "history":
                 self._write_metrics(cur)
                 write_mood(cur)
                 write_scores(cur)
@@ -213,12 +228,13 @@ class Refresher:
                 "SELECT symbol FROM instruments WHERE NOT is_index AND active ORDER BY symbol"
             ).fetchall()
         ]
-        state = {"rows": 0, "errors": [], "failed": []}
+        rows = 0
 
         def write(
             bars: list[Bar],
             snapshot: tuple[str, date, list[CorporateAction]] | None = None,
         ) -> None:
+            nonlocal rows
             fresh = [b for b in bars if b.date > last.get(b.symbol, date.min)]
             if not fresh and snapshot is None:
                 return
@@ -227,32 +243,14 @@ class Refresher:
                 if snapshot is not None:
                     symbol, action_start, actions = snapshot
                     replace_corporate_actions(cur, symbol, action_start, today, actions)
-                if fresh:
-                    cur.executemany(
-                        "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        [
-                            (
-                                b.symbol,
-                                b.date,
-                                b.open,
-                                b.high,
-                                b.low,
-                                b.close,
-                                b.prev_close,
-                                b.volume,
-                                b.turnover,
-                                b.trades,
-                            )
-                            for b in fresh
-                        ],
-                    )
+                insert_bars(cur, fresh)
                 cur.execute("COMMIT")
             except Exception:
                 cur.execute("ROLLBACK")
                 raise
             for b in fresh:
                 last[b.symbol] = max(b.date, last.get(b.symbol, date.min))
-            state["rows"] += len(fresh)
+            rows += len(fresh)
 
         def equity(symbol: str, latest: Bar | None = None) -> Item:
             previous = last.get(symbol)
@@ -303,10 +301,76 @@ class Refresher:
             if start <= today:
                 items.append(index_history(name, start))
 
+        errors = self._run_items(items)
+        return rows, errors
+
+    def _download_history(self, cur, years: int) -> tuple[int, list[str]]:
+        floor = max(SOURCE_FLOOR, self._today() - timedelta(days=365 * years))
+        spans = cur.execute(
+            """
+            SELECT b.symbol, i.is_index, min(b.date), max(b.date), h.checked_from
+            FROM daily_bars b
+            JOIN instruments i USING (symbol)
+            LEFT JOIN history_coverage h USING (symbol)
+            GROUP BY b.symbol, i.is_index, h.checked_from
+            HAVING least(min(b.date), h.checked_from) > ?
+            ORDER BY b.symbol
+            """,
+            [floor],
+        ).fetchall()
+        rows = 0
+
+        def history(
+            symbol: str, is_index: bool, first: date, last: date, checked: date | None
+        ) -> Item:
+            # The checked range can start before the first bar for a newer listing.
+            end = min(first, checked or first) - timedelta(days=1)
+
+            def fetch():
+                fetch_bars = self._source.fetch_index_bars if is_index else self._source.fetch_bars
+                bars = [
+                    b
+                    for b in fetch_bars(symbol, floor, end)
+                    if b.symbol == symbol and floor <= b.date <= end
+                ]
+                action_start = min((b.date for b in bars), default=first)
+                actions = (
+                    None
+                    if is_index
+                    else self._source.fetch_corporate_actions(symbol, action_start, last)
+                )
+                return bars, action_start, actions
+
+            def apply(result):
+                nonlocal rows
+                bars, action_start, actions = result
+                cur.execute("BEGIN")
+                try:
+                    insert_bars(cur, bars)
+                    if actions is not None:
+                        replace_corporate_actions(cur, symbol, action_start, last, actions)
+                    cur.execute(
+                        "INSERT OR REPLACE INTO history_coverage VALUES (?, ?)", [symbol, floor]
+                    )
+                    cur.execute("COMMIT")
+                except BaseException:
+                    cur.execute("ROLLBACK")
+                    raise
+                rows += len(bars)
+
+            return symbol, fetch, apply
+
+        errors = self._run_items([history(*span) for span in spans])
+        return rows, errors
+
+    def _run_items(self, items: list[Item]) -> list[str]:
+        errors = []
+        failed = []
         p = self._progress
         pending: dict = {}
         last_report = time.monotonic()
-        with ThreadPoolExecutor(max_workers=self._workers) as pool:
+        pool = ThreadPoolExecutor(max_workers=self._workers)
+        try:
             while items or pending:
                 p["total"] += len(items)
                 for label, fetch, apply in items:
@@ -321,9 +385,9 @@ class Refresher:
                         if attempts > 1:
                             p["retried"] += 1
                     except Exception as e:
-                        state["errors"].append(f"{label}: {e}")
+                        errors.append(f"{label}: {e}")
                         p["errors"] += 1
-                        state["failed"].append(label)
+                        failed.append(label)
                     p["done"] += 1
                     if (
                         p["done"] >= ABORT_MIN_STEPS
@@ -332,14 +396,15 @@ class Refresher:
                         self._aborted = True
                         break
                 if self._aborted:
-                    pool.shutdown(wait=True, cancel_futures=True)
                     break
                 if time.monotonic() - last_report >= PROGRESS_SECONDS:
                     self._report()
                     last_report = time.monotonic()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
         self._report()
-        self._summarize(state["failed"])
-        return state["rows"], state["errors"]
+        self._summarize(failed)
+        return errors
 
     def _attempt(self, fetch: Callable[[], object]) -> tuple[object, int]:
         """Run one fetch, retrying with a short backoff; returns the result and attempts used."""

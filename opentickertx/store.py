@@ -3,7 +3,7 @@ from pathlib import Path
 
 import duckdb
 
-from opentickertx.source import CorporateAction
+from opentickertx.source import Bar, CorporateAction
 
 # Forward-only: each entry takes the schema from version N to N + 1. Never edit a shipped entry.
 MIGRATIONS: list[str] = [
@@ -214,6 +214,12 @@ MIGRATIONS: list[str] = [
         details VARCHAR
     );
     """,
+    """
+    CREATE TABLE history_coverage (
+        symbol VARCHAR PRIMARY KEY,
+        checked_from DATE NOT NULL
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -258,6 +264,28 @@ def open_store(db_path: Path) -> duckdb.DuckDBPyConnection:
         con.close()
         raise
     return con
+
+
+def insert_bars(con: duckdb.DuckDBPyConnection, bars: list[Bar]) -> None:
+    if bars:
+        con.executemany(
+            "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    b.symbol,
+                    b.date,
+                    b.open,
+                    b.high,
+                    b.low,
+                    b.close,
+                    b.prev_close,
+                    b.volume,
+                    b.turnover,
+                    b.trades,
+                )
+                for b in bars
+            ],
+        )
 
 
 def replace_corporate_actions(

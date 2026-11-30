@@ -14,7 +14,7 @@ from opentickertx.api import create_app
 from opentickertx.config import Config, InvalidConfigError, load_config
 from opentickertx.fundamentals import FundamentalsRefresher
 from opentickertx.nse_source import NseMcpSource
-from opentickertx.refresh import Refresher
+from opentickertx.refresh import MAX_YEARS, Refresher
 from opentickertx.settings import get_fetch_universes, set_fetch_universes
 from opentickertx.store import NewerSchemaError, open_store
 from opentickertx.universes import refresh_universes
@@ -142,6 +142,27 @@ def update() -> None:
     print("Update finished.")
 
 
+def update_history(years: int) -> None:
+    config = load_cli_config()
+    with open_cli_store(config.db_path) as con:
+        refresher = make_refresher(config, con)
+        print(f"Downloading up to {years} years of price history...", flush=True)
+        if not refresher.run(history_years=years):
+            sys.exit(f"History download failed: {refresher.status()['last_error']}")
+    print("History download finished.")
+
+
+def history_years(value: str) -> int:
+    message = f"--history must be an integer from 1 to {MAX_YEARS}"
+    try:
+        years = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if not 1 <= years <= MAX_YEARS:
+        raise argparse.ArgumentTypeError(message)
+    return years
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="opentickertx")
     parser.add_argument(
@@ -152,10 +173,14 @@ def main(argv: list[str] | None = None) -> None:
     start_p.add_argument("--port", type=int, default=8000)
     start_p.add_argument("--no-browser", action="store_true")
     update_p = sub.add_parser("update", help="fetch new data since the last run")
-    update_p.add_argument(
+    mode = update_p.add_mutually_exclusive_group()
+    mode.add_argument(
         "--fundamentals",
         action="store_true",
         help="fetch Nifty 500 fundamentals instead of prices (run weekly)",
+    )
+    mode.add_argument(
+        "--history", metavar="N", type=history_years, help="extend stored price history backwards"
     )
     args = parser.parse_args(argv)
 
@@ -168,6 +193,8 @@ def main(argv: list[str] | None = None) -> None:
         start(args.port, not args.no_browser)
     elif args.command == "update" and args.fundamentals:
         update_fundamentals()
+    elif args.command == "update" and args.history is not None:
+        update_history(args.history)
     elif args.command == "update":
         update()
     else:
