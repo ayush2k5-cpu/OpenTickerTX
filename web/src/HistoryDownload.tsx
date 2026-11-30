@@ -56,7 +56,7 @@ export default function HistoryDownload() {
             Download older history
           </button>
           <p className="history-note">
-            Gets up to {YEARS} years of prices. Takes about 2 hours and about 200 MB. Keep the app open. If it
+            Gets up to {YEARS} years of prices. Takes about 40 minutes and about 120 MB. Keep the app open. If it
             stops, press the button again: finished stocks are kept.
           </p>
         </>

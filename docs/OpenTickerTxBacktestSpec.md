@@ -135,6 +135,7 @@ No real money moves. The app states what the test leaves out, next to every resu
 ## Further Notes
 
 - Results will look better than reality. Companies delisted before the data was first stored are missing, and index universes use today's members.
-- Rough estimates, not yet measured: a download from one year to five takes about 2 hours and grows the data file from about 45 MB to about 200 MB.
+- Measured on 2026-12-01 on one machine: a download from one year to five took about 35 minutes and grew the data file from 45 MB to 120 MB.
+- Found on real data: NSE index history starts 2024-10-07, so a backtest covers about two years even after the download. The history tool also returns another security of the same company on some days; those days are left empty.
 - The download makes many more calls than a daily update. The existing early stop on a high failure rate applies.
 - Data stays on the user's machine, under the terms already described in the data sources document.
