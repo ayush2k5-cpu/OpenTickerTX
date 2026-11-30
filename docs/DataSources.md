@@ -7,6 +7,7 @@ Every outside data source the app reads, what it gives, and what its terms say. 
 Used for daily bars, corporate actions and index history. See `NseMcpNotes.md` for the tools.
 Bulk-update bars approximate turnover as close × volume because `get_bulk_quote` omits it.
 Backfill and gap fills use the reported `totalTradedValue` from stock history.
+The historical price download (`opentickertx update --history N` and the in-app history button) extends stored history backwards up to five years, making many more requests than a routine daily update. It runs under the same personal, local-use terms: data stays on the user's machine and is not redistributed.
 NSE terms of use: https://www.nseindia.in/nse-terms-of-use
 
 ## yfinance (company fundamentals, Nifty 500 only)

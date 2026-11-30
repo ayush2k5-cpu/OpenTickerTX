@@ -55,6 +55,12 @@ opentickertx update
 
 The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It is fast, safe, and designed for scheduled runs.
 
+To extend price history backwards for longer backtests (up to 5 years):
+```bash
+opentickertx update --history 5
+```
+Or use the **Download older history** button in the app.
+
 ### Nifty Index Lists
 
 Automatic downloads of Nifty 50, Nifty 100, and Nifty 500 member lists are off by default. The Market page asks once. You can change your choice in Settings anytime. The Nifty Indices site terms bar automated fetching without written consent. [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use)
@@ -72,6 +78,30 @@ opentickertx update --fundamentals
 ```
 
 The first app start pulls them in the background once the Nifty 500 list is loaded (about 10 minutes). A rerun skips stocks fetched in the last 6 days, so a stopped run picks up where it left off, and a failed stock keeps its old numbers. Plain `opentickertx update` stays prices only.
+
+### Backtesting and Older History
+
+The Screener page includes a **Backtest** button to test the current filters against historical market data. It replays the screen month-by-month, investing equally across matching stocks on the next trading day with 0.25% trading cost, and compares performance against Nifty 50 and the average testable stock.
+
+Backtests require at least six complete holding months of history and support price, volume, and technical filters.
+
+To test over longer horizons, you can download up to 5 years of historical price data (extending back to November 2021):
+
+- **In the app:** Click **Download older history** in Settings or inside the Backtest panel when history is short.
+- **From the terminal:** Run:
+  ```bash
+  opentickertx update --history 5
+  ```
+  (where `N` can be 1 to 5 years).
+
+**Time and storage estimates:**
+- Downloading 5 years of history takes **about 2 hours** and grows the database from about 45 MB to **about 200 MB**.
+- If interrupted, rerunning resumes where it stopped; finished stocks are kept.
+
+**Limits of backtest results:**
+- Results will look better than reality: companies delisted or dropped from an index before the data was stored are missing (survivorship bias).
+- Dividends, profit taxes, and corporate demergers are not handled.
+- Past results do not promise future performance. Backtests show signals only and never constitute investment advice or price targets.
 
 ---
 
