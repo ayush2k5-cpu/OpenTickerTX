@@ -20,6 +20,7 @@ describe("refreshNotice", () => {
     errors: 0,
     last_success: null,
     last_error: null,
+    history_start: null,
   };
 
   it("shows nothing when idle and healthy", () => {
@@ -39,9 +40,11 @@ describe("refreshNotice", () => {
   });
 
   it("shows a clear message after a failed refresh", () => {
+    const history = refreshNotice({ ...idle, state: "running", kind: "history", done: 1, remaining: 3 });
+    expect(history?.text).toContain("Downloading older history: 1 of 4 steps (25%)");
     const n = refreshNotice({ ...idle, last_error: "1 of 9 steps failed" });
     expect(n?.tone).toBe("error");
-    expect(n?.text).toContain("older data");
+    expect(n?.text).toContain("old or missing");
     expect(n?.text).toContain("1 of 9 steps failed");
   });
 });

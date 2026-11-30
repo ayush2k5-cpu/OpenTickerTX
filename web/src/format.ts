@@ -1,23 +1,27 @@
-export function formatAsOf(dataAsOf: string | null): string {
-  if (!dataAsOf) return "No data yet";
-  const [year, month, day] = dataAsOf.split("-").map(Number);
-  const label = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-IN", {
+/** "2026-11-27" reads "27 Nov 2026". */
+export function formatDay(isoDay: string): string {
+  const [year, month, day] = isoDay.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
-  return `Data as of ${label}`;
+}
+
+export function formatAsOf(dataAsOf: string | null): string {
+  return dataAsOf ? `Data as of ${formatDay(dataAsOf)}` : "No data yet";
 }
 
 export type RefreshStatus = {
   state: "idle" | "running";
-  kind: "backfill" | "update" | null;
+  kind: "backfill" | "update" | "history" | null;
   done: number;
   remaining: number;
   errors: number;
   last_success: string | null;
   last_error: string | null;
+  history_start: string | null;
 };
 
 export type RefreshNotice = { tone: "info" | "error"; text: string };
@@ -27,7 +31,12 @@ export function refreshNotice(status: RefreshStatus | null): RefreshNotice | nul
   if (status.state === "running") {
     const total = status.done + status.remaining;
     const pct = total ? Math.round((status.done / total) * 100) : 0;
-    const what = status.kind === "backfill" ? "Fetching price history" : "Updating prices";
+    const what =
+      status.kind === "history"
+        ? "Downloading older history"
+        : status.kind === "backfill"
+          ? "Fetching price history"
+          : "Updating prices";
     const errors = status.errors ? `, ${status.errors} failed` : "";
     return {
       tone: "info",
@@ -37,7 +46,7 @@ export function refreshNotice(status: RefreshStatus | null): RefreshNotice | nul
   if (status.last_error) {
     return {
       tone: "error",
-      text: `The last refresh failed, so you are seeing older data. ${status.last_error}`,
+      text: `The last data refresh failed, so some data may be old or missing. ${status.last_error}`,
     };
   }
   return null;
