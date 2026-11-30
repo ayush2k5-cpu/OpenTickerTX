@@ -97,7 +97,7 @@ To test over longer horizons, you can download up to 5 years of historical price
 **Time and storage estimates:**
 - Downloading 5 years of history takes **about 40 minutes** and grows the database from about 45 MB to **about 120 MB** (measured once, on one machine).
 - Backtests start no earlier than October 2024: NSE index history begins there, and the test uses Nifty 50 trading days.
-- NSE sometimes returns a company's bond in place of its share. Those days are left empty, so a few stocks have missing days.
+- NSE sometimes returns a company's bond in place of its share. The app asks again; days that never show the share price are left empty.
 - If interrupted, rerunning resumes where it stopped; finished stocks are kept.
 
 **Limits of backtest results:**

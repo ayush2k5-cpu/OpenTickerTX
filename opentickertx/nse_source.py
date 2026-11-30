@@ -26,6 +26,8 @@ MAX_PREFIX_LEN = 4
 # Share series. The history tool returns one row per day and sometimes picks another security of
 # the same company (a bond, a partly paid share, a T+0 settlement trade) with an unrelated price.
 EQUITY_SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
+# The same request can answer with the share one time and the other security the next.
+SERIES_ASKS = 4
 
 Caller = Callable[[str, str, dict], dict]
 logger = logging.getLogger(__name__)
@@ -35,9 +37,13 @@ class NseError(Exception):
     """The source answered, but with an error."""
 
 
+def _is_share(row: dict) -> bool:
+    return row.get("series") is None or row["series"] in EQUITY_SERIES
+
+
 def _equity_rows(rows: Iterable[dict]) -> Iterator[dict]:
     """Rows for the share itself; any other series leaves that day as a gap."""
-    return (row for row in rows if row.get("series") is None or row["series"] in EQUITY_SERIES)
+    return filter(_is_share, rows)
 
 
 def _valid_bar_rows(
@@ -250,10 +256,9 @@ class NseMcpSource:
         rows: list[dict] = []
         cursor = end
         while cursor >= start:
+            args = {key: name, "months": months, "endDate": cursor.isoformat()}
             try:
-                data = self._call(
-                    EOD_URL, tool, {key: name, "months": months, "endDate": cursor.isoformat()}
-                )
+                data = self._call(EOD_URL, tool, args)
             except NseError as e:
                 message = str(e).lower()
                 # Both mean there is nothing this old: a newer listing, or an older index window.
@@ -261,6 +266,8 @@ class NseMcpSource:
                     break
                 raise
             window = data.get("data", [])
+            if key == "symbol":
+                window = self._prefer_shares(tool, args, window)
             rows.extend(window)
             nxt = data.get("next_end_date")
             if not nxt or date.fromisoformat(nxt) >= cursor:
@@ -273,6 +280,20 @@ class NseMcpSource:
                 nxt = min(cursor, oldest) - timedelta(days=1)
             cursor = nxt
         return rows
+
+    def _prefer_shares(self, tool: str, args: dict, window: list[dict]) -> list[dict]:
+        """Ask again while some days came back as another security, and swap in any share row."""
+        for _ in range(SERIES_ASKS - 1):
+            if all(map(_is_share, window)):
+                break
+            try:
+                again = self._call(EOD_URL, tool, args).get("data", [])
+            except NseError as e:
+                logger.warning("Could not ask again for share prices: %s", e)
+                break
+            shares = {row.get("date"): row for row in again if _is_share(row)}
+            window = [r if _is_share(r) else shares.get(r.get("date"), r) for r in window]
+        return window
 
     def fetch_bars(self, symbol: str, start: date, end: date) -> list[Bar]:
         rows = self._history("get_stock_history", "symbol", symbol, 3, start, end)

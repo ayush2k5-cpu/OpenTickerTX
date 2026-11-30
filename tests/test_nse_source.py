@@ -122,6 +122,22 @@ def test_history_and_latest_quotes_drop_other_securities_of_the_same_company():
     ]
 
 
+def test_history_asks_again_until_the_share_row_appears():
+    good = fixture("eod_stock_history")
+    bond = dict(good, data=[dict(row) for row in good["data"]])
+    bond["data"][0]["series"] = bond["data"][1]["series"] = "N5"
+    second = dict(good, data=[dict(row) for row in good["data"]])
+    second["data"][1]["series"] = "N5"
+    answers = [bond, second, bond, bond]
+    src, replies = source(lambda tool, args: answers.pop(0))
+
+    bars = src.fetch_bars("ACME", date(2026, 8, 13), date(2026, 11, 13))
+
+    # One day turns up on the second ask; the other never does and stays a gap.
+    assert len(bars) == 62
+    assert len(replies.calls) == 4
+
+
 def test_index_history_fills_a_skipped_stretch_and_stops_where_data_ends():
     def row(day):
         return {"date": day, "open": 10, "high": 11, "low": 9, "close": 10}
