@@ -138,9 +138,11 @@ function Result({ result }: { result: BacktestResult }) {
           </div>
           <p className="muted">
             Average stock means buying every stock the test could pick, with no rule. Worst fall is the biggest
-            drop from an earlier high. Each buy and sell pays 0.25% in trading costs. Monthly swaps happen at the
-            next trading day's close in equal amounts. Stocks under ₹1 crore average daily traded value are skipped.
-            At least six complete months are needed.
+            drop from an earlier high.
+          </p>
+          <p className="muted">
+            Swaps happen once a month, at the next trading day's close, in equal amounts. Stocks trading under
+            ₹1 crore a day are skipped.
           </p>
         </div>
       </div>

@@ -92,7 +92,7 @@ To test over longer horizons, you can download up to 5 years of historical price
   ```bash
   opentickertx update --history 5
   ```
-  (where `N` can be 1 to 5 years).
+  (`--history` takes any whole number of years from 1 to 5).
 
 **Time and storage estimates:**
 - Downloading 5 years of history takes **about 2 hours** and grows the database from about 45 MB to **about 200 MB**.
