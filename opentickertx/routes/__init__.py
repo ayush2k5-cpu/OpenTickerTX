@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from opentickertx.routes import (
+    backtest,
     health,
     market,
     refresh,
@@ -13,6 +14,7 @@ from opentickertx.routes import (
 
 # One line per feature router; a new feature adds a module and an entry here.
 ROUTERS: list[APIRouter] = [
+    backtest.router,
     health.router,
     market.router,
     refresh.router,

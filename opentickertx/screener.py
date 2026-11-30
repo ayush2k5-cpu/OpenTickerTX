@@ -317,7 +317,7 @@ class ScreenDefinition(BaseModel):
     limit: int = Field(default=100, ge=1, le=MAX_LIMIT)
 
 
-def _universe_clause(universe: str) -> tuple[list[str], list[str]]:
+def universe_clause(universe: str) -> tuple[list[str], list[str]]:
     if universe == "all":
         return [], []
     if universe == "watchlist":
@@ -331,11 +331,8 @@ def _universe_clause(universe: str) -> tuple[list[str], list[str]]:
     return [clause], [name, name]
 
 
-def _where(universe: str, conditions: list[Condition]) -> tuple[str, list[float | str]]:
-    clauses = ["NOT coalesce(i.is_index, FALSE)", "coalesce(i.active, TRUE)"]
-    universe_clauses, params = _universe_clause(universe)
-    clauses += universe_clauses
-    params = list(params)
+def condition_clauses(conditions: list[Condition]) -> tuple[list[str], list[float]]:
+    clauses, params = [], []
     for c in conditions:
         field = FIELD_BY_ID.get(c.field)
         if field is None:
@@ -358,11 +355,16 @@ def _where(universe: str, conditions: list[Condition]) -> tuple[str, list[float 
         else:
             clauses.append(f"{col} {'>' if c.op == 'gt' else '<'} ?")
             params.append(c.value)
-    return " AND ".join(clauses), params
+    return clauses, params
 
 
 def run_screen(con: duckdb.DuckDBPyConnection, definition: ScreenDefinition) -> dict:
-    where, params = _where(definition.universe, definition.conditions)
+    universe, members = universe_clause(definition.universe)
+    conditions, values = condition_clauses(definition.conditions)
+    where = " AND ".join(
+        ["NOT coalesce(i.is_index, FALSE)", "coalesce(i.active, TRUE)", *universe, *conditions]
+    )
+    params = [*members, *values]
 
     columns = list(dict.fromkeys(c.field for c in definition.conditions)) or list(DEFAULT_COLUMNS)
     order = "i.symbol"
