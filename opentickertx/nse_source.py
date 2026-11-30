@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from opentickertx.source import IST, Bar, CorporateAction, Instrument, Quote
 
@@ -23,6 +23,9 @@ LIST_CAP = 500
 BULK_SIZE = 50
 PREFIX_CHARS = string.ascii_uppercase + string.digits + "&-"
 MAX_PREFIX_LEN = 4
+# Share series. The history tool returns one row per day and sometimes picks another security of
+# the same company (a bond, a partly paid share, a T+0 settlement trade) with an unrelated price.
+EQUITY_SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
 
 Caller = Callable[[str, str, dict], dict]
 logger = logging.getLogger(__name__)
@@ -30,6 +33,11 @@ logger = logging.getLogger(__name__)
 
 class NseError(Exception):
     """The source answered, but with an error."""
+
+
+def _equity_rows(rows: Iterable[dict]) -> Iterator[dict]:
+    """Rows for the share itself; any other series leaves that day as a gap."""
+    return (row for row in rows if row.get("series") is None or row["series"] in EQUITY_SERIES)
 
 
 def _valid_bar_rows(
@@ -247,21 +255,27 @@ class NseMcpSource:
                     EOD_URL, tool, {key: name, "months": months, "endDate": cursor.isoformat()}
                 )
             except NseError as e:
-                if "not found" in str(e).lower():
+                message = str(e).lower()
+                # Both mean there is nothing this old: a newer listing, or an older index window.
+                if "not found" in message or "no data for index" in message:
                     break
                 raise
-            rows.extend(data.get("data", []))
+            window = data.get("data", [])
+            rows.extend(window)
             nxt = data.get("next_end_date")
             if not nxt or date.fromisoformat(nxt) >= cursor:
                 break
-            cursor = date.fromisoformat(nxt)
+            nxt = date.fromisoformat(nxt)
+            if key == "indexName" and window:
+                # An index reply can stop short of the window asked for, and next_end_date then
+                # jumps over the missing days. Continue from the oldest day actually received.
+                oldest = min(date.fromisoformat(row["date"]) for row in window)
+                nxt = min(cursor, oldest) - timedelta(days=1)
+            cursor = nxt
         return rows
 
     def fetch_bars(self, symbol: str, start: date, end: date) -> list[Bar]:
         rows = self._history("get_stock_history", "symbol", symbol, 3, start, end)
-        # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
-        # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
-        rows = (r for r in rows if r.get("series") != "T0")
         bars = [
             Bar(
                 symbol=symbol,
@@ -274,7 +288,7 @@ class NseMcpSource:
                 volume=volume,
                 turnover=r.get("totalTradedValue"),
             )
-            for r, day, volume in _valid_bar_rows(rows)
+            for r, day, volume in _valid_bar_rows(_equity_rows(rows))
             if start <= day <= end
         ]
         return sorted(bars, key=lambda bar: bar.date)
@@ -317,7 +331,7 @@ class NseMcpSource:
                 volume=volume,
                 turnover=q["close"] * volume,
             )
-            for q, day, volume in _valid_bar_rows(rows)
+            for q, day, volume in _valid_bar_rows(_equity_rows(rows))
         ]
 
     def fetch_quotes(self, symbols: list[str]) -> list[Quote]:
