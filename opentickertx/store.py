@@ -266,26 +266,31 @@ def open_store(db_path: Path) -> duckdb.DuckDBPyConnection:
     return con
 
 
+# Column name and type, in table order.
+BAR_INSERT_COLUMNS = {
+    "symbol": "VARCHAR",
+    "date": "DATE",
+    "open": "DOUBLE",
+    "high": "DOUBLE",
+    "low": "DOUBLE",
+    "close": "DOUBLE",
+    "prev_close": "DOUBLE",
+    "volume": "BIGINT",
+    "turnover": "DOUBLE",
+    "trades": "BIGINT",
+}
+
+
 def insert_bars(con: duckdb.DuckDBPyConnection, bars: list[Bar]) -> None:
-    if bars:
-        con.executemany(
-            "INSERT OR IGNORE INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    b.symbol,
-                    b.date,
-                    b.open,
-                    b.high,
-                    b.low,
-                    b.close,
-                    b.prev_close,
-                    b.volume,
-                    b.turnover,
-                    b.trades,
-                )
-                for b in bars
-            ],
-        )
+    """Add bars that are not stored yet; a stored bar is never replaced."""
+    if not bars:
+        return
+    # One list per column in a single statement: row-by-row inserts are about 100 times slower.
+    values = ", ".join(f"unnest(?::{kind}[])" for kind in BAR_INSERT_COLUMNS.values())
+    con.execute(
+        f"INSERT OR IGNORE INTO daily_bars ({', '.join(BAR_INSERT_COLUMNS)}) SELECT {values}",
+        [[getattr(bar, name) for bar in bars] for name in BAR_INSERT_COLUMNS],
+    )
 
 
 def replace_corporate_actions(
