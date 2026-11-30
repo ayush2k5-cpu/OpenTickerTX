@@ -54,6 +54,7 @@ describe("swap rows", () => {
     start: "2025-02-03",
     end: "2025-03-28",
     dates: ["2025-02-03", "2025-03-03", "2025-03-28"],
+    etf_unchecked: 0,
     series: { screen: [100, 99, 66], average: [100, 112, 74], nifty50: [100, 110, 90] },
     summary: summary(0, 0),
     periods: [

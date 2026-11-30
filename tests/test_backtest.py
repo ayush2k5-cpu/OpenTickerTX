@@ -226,6 +226,19 @@ def test_refusals_in_order(client, body, code, fields):
     assert detail["message"] and all(f in detail["message"] for f in fields)
 
 
+def test_funds_are_left_out_and_unchecked_symbols_are_counted(client, con, example):
+    before = backtest(client)
+    assert before["etf_unchecked"] == 4
+
+    con.execute("UPDATE instruments SET is_fund = symbol = 'CCC' WHERE NOT is_index")
+    after = backtest(client)
+
+    assert after["etf_unchecked"] == 0
+    assert any("CCC" in p["symbols"] for p in before["periods"])
+    assert not any("CCC" in p["symbols"] for p in after["periods"])
+    assert after["series"]["average"] != before["series"]["average"]
+
+
 def test_five_complete_months_refused(client, con, example):
     con.execute("DELETE FROM daily_bars WHERE date >= '2025-08-01'")
     response = client.post("/api/backtest", json=SCREEN)

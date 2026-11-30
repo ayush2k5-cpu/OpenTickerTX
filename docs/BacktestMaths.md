@@ -51,7 +51,7 @@ That equality assumes no stored split or bonus has an ex-date after the latest b
 
 A stock is testable on S when all of these hold:
 
-1. It is in the universe. "All stocks" means every stored instrument that is not an index, **including ones no longer listed**. An index universe means its latest stored member list.
+1. It is in the universe. "All stocks" means every stored instrument that is not an index, **including ones no longer listed**. An index universe means its latest stored member list. **ETFs and other funds are left out** (see section 4a). This applies to the average stock line too.
 2. It has a bar with a close on S.
 3. It has at least 20 bars up to S, and the mean traded value of the last 20 is at least 10,000,000 rupees (Rs 1 crore). Traded value is the stored turnover. When a bar has no stored turnover, use raw close times raw volume. When that is also missing, use 0.
 4. It has a bar with a close on the trade date T.
@@ -59,6 +59,10 @@ A stock is testable on S when all of these hold:
 **Matches** are the testable stocks that satisfy every condition. The operators are the screener's: greater than and less than are strict, between includes both ends. A value that cannot be computed satisfies nothing. The screen's sort and limit are ignored.
 
 The **average stock line** treats every testable stock as a match.
+
+### 4a. Which symbols are funds
+
+NSE's data does not say. After a price refresh the app asks yfinance once about each symbol it has not checked. A symbol is a fund when Yahoo gives it **no sector** and its name contains `ETF`, `BeES`, `Exchange Traded`, `Mutual Fund` or an `AMC -` prefix. A symbol Yahoo cannot name stays unchecked, is tested like a share, and is asked about again. The result reports how many are unchecked in `etf_unchecked`.
 
 ## 5. Money
 
@@ -107,6 +111,7 @@ Dividends are not counted in any line.
   "start": "2025-02-03",
   "end": "2025-08-28",
   "dates": ["2025-02-03", "..."],
+  "etf_unchecked": 0,
   "series": {"screen": [100.0], "average": [100.0], "nifty50": [100.0]},
   "summary": {
     "screen": {"total_gain_pct": -20.05, "worst_fall_pct": 35.07},

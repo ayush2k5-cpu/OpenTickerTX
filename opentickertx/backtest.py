@@ -108,7 +108,15 @@ def _schedule(calendar: list[date], conditions: list[Condition]) -> list[Swap]:
 
 def _stock_rows(con, universe: str, end: date) -> Iterator:
     member_clauses, params = universe_clause(universe)
-    where = " AND ".join(["NOT coalesce(i.is_index, false)", "b.date <= ?", *member_clauses])
+    # Funds are left out: their unit splits come with no corporate action and look like crashes.
+    where = " AND ".join(
+        [
+            "NOT coalesce(i.is_index, false)",
+            "NOT coalesce(i.is_fund, false)",
+            "b.date <= ?",
+            *member_clauses,
+        ]
+    )
     cur = con.execute(
         f"""SELECT b.symbol, b.date, b.close, coalesce(b.high, b.close), coalesce(b.low, b.close),
                    b.prev_close, b.volume, b.turnover
@@ -119,6 +127,20 @@ def _stock_rows(con, universe: str, end: date) -> Iterator:
     )
     batches = iter(lambda: cur.fetchmany(8192), [])
     yield from groupby(chain.from_iterable(batches), key=itemgetter(0))
+
+
+def _unchecked_funds(con, universe: str) -> int:
+    """Stocks in the universe that nobody has yet told apart from funds, so they are tested."""
+    member_clauses, params = universe_clause(universe)
+    where = " AND ".join(
+        [
+            "NOT coalesce(i.is_index, false)",
+            "i.is_fund IS NULL",
+            "EXISTS (SELECT 1 FROM daily_bars b WHERE b.symbol = i.symbol)",
+            *member_clauses,
+        ]
+    )
+    return con.execute(f"SELECT count(*) FROM instruments i WHERE {where}", params).fetchall()[0][0]
 
 
 def _history(rows: Iterable[tuple], actions: Actions) -> MetricHistory | None:
@@ -288,6 +310,7 @@ def run_backtest(con: duckdb.DuckDBPyConnection, body: object) -> dict:
             [calendar[-1]],
         ).fetchall():
             actions[symbol].append((d, f))
+        unchecked = _unchecked_funds(con, definition.universe)
         prices = {}
         for symbol, rows in _stock_rows(con, definition.universe, calendar[-1]):
             raw = _history(rows, actions[symbol])
@@ -309,6 +332,7 @@ def run_backtest(con: duckdb.DuckDBPyConnection, body: object) -> dict:
         "start": calendar[start],
         "end": calendar[-1],
         "dates": calendar[start:],
+        "etf_unchecked": unchecked,
         "series": series,
         "summary": {
             **{name: _summary(values) for name, values in series.items()},

@@ -49,14 +49,21 @@ export default function HistoryDownload() {
           </p>
         </>
       )}
-      {running && !downloading && <p role="status">Another update is running. You can download after it finishes.</p>}
+      {running && status?.kind === "funds" && (
+        <p role="status">
+          Checking which symbols are ETFs: {status.done} of {status.done + status.remaining}. Keep the app open.
+        </p>
+      )}
+      {running && !downloading && status?.kind !== "funds" && (
+        <p role="status">Another update is running. You can download after it finishes.</p>
+      )}
       {status && !running && (short || status.last_error) && (
         <>
           <button className="btn btn-primary" type="button" disabled={starting} onClick={() => void start()}>
             Download older history
           </button>
           <p className="history-note">
-            Gets up to {YEARS} years of prices. Takes about 40 minutes and about 120 MB. Keep the app open. If it
+            Gets up to {YEARS} years of prices. Takes about 40 minutes and about 120 MB, plus about 10 minutes the first time to spot ETFs. Keep the app open. If it
             stops, press the button again: finished stocks are kept.
           </p>
         </>

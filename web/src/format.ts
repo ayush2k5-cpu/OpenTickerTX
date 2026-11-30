@@ -15,7 +15,7 @@ export function formatAsOf(dataAsOf: string | null): string {
 
 export type RefreshStatus = {
   state: "idle" | "running";
-  kind: "backfill" | "update" | "history" | null;
+  kind: "backfill" | "update" | "history" | "funds" | null;
   done: number;
   remaining: number;
   errors: number;
@@ -31,12 +31,12 @@ export function refreshNotice(status: RefreshStatus | null): RefreshNotice | nul
   if (status.state === "running") {
     const total = status.done + status.remaining;
     const pct = total ? Math.round((status.done / total) * 100) : 0;
-    const what =
-      status.kind === "history"
-        ? "Downloading older history"
-        : status.kind === "backfill"
-          ? "Fetching price history"
-          : "Updating prices";
+    const what = {
+      history: "Downloading older history",
+      backfill: "Fetching price history",
+      update: "Updating prices",
+      funds: "Checking which symbols are ETFs",
+    }[status.kind ?? "update"];
     const errors = status.errors ? `, ${status.errors} failed` : "";
     return {
       tone: "info",

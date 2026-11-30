@@ -220,6 +220,9 @@ MIGRATIONS: list[str] = [
         checked_from DATE NOT NULL
     );
     """,
+    """
+    ALTER TABLE instruments ADD COLUMN is_fund BOOLEAN;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

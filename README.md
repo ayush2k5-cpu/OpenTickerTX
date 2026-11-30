@@ -96,6 +96,7 @@ To test over longer horizons, you can download up to 5 years of historical price
 
 **Time and storage estimates:**
 - Downloading 5 years of history takes **about 40 minutes** and grows the database from about 45 MB to **about 120 MB** (measured once, on one machine).
+- ETFs and other funds are left out of backtests. The app tells them apart with `yfinance` after a price update; the first check of the whole market takes about 10 minutes.
 - NSE index history begins in October 2024. The download takes older Nifty 50 days from Yahoo Finance through `yfinance`; other indices stay shorter.
 - NSE sometimes returns a company's bond in place of its share. The app asks again; days that never show the share price are left empty.
 - If interrupted, rerunning resumes where it stopped; finished stocks are kept.

@@ -24,6 +24,7 @@ const SHOWN_SYMBOLS = 8;
 
 const WARNINGS = [
   "Companies that left the market or an index are missing, so results look better than real life.",
+  "ETFs and other funds are left out.",
   "Dividends are not counted.",
   "A cost of 0.25% on every buy and sell is counted. Tax on profit is not.",
   "A company that splits into two businesses (a demerger) can look like a sudden crash.",
@@ -153,6 +154,12 @@ function Result({ result }: { result: BacktestResult }) {
           {WARNINGS.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
+          {result.etf_unchecked > 0 && (
+            <li>
+              {plain(result.etf_unchecked)} symbols are not yet checked for ETFs, so some may be ETFs. Run a data
+              update to check them.
+            </li>
+          )}
         </ul>
       </section>
 

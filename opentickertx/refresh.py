@@ -11,7 +11,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from contextvars import copy_context
 from datetime import date, datetime, timedelta
 
@@ -30,6 +30,9 @@ BULK_SIZE = 50
 ATTEMPTS = 3
 BACKOFF_SECONDS = 1.0
 PROGRESS_SECONDS = 30
+FUND_CHECK_WORKERS = 2
+# This many lookups failing one after another means the source is down or throttling.
+FUND_CHECK_GIVE_UP = 20
 ABORT_MIN_STEPS = 50
 ABORT_FAILURE_RATIO = 0.10
 logger = logging.getLogger(__name__)
@@ -64,7 +67,9 @@ class Refresher:
         workers: int = 4,
         today: Callable[[], date] = date.today,
         sleep: Callable[[float], None] = time.sleep,
+        fund_check: Callable[[str], bool | None] | None = None,
     ):
+        self._fund_check = fund_check
         self._con = con
         self._source = source
         self._years = max(1, min(years, MAX_YEARS))
@@ -205,6 +210,9 @@ class Refresher:
                 )
         except Exception as e:
             status, error = "failed", f"{type(e).__name__}: {e}"
+        else:
+            if not self._aborted:
+                self._check_funds(cur)
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
         cur.execute(
@@ -212,6 +220,55 @@ class Refresher:
             [datetime.now(), status, rows, error, run_id],
         )
         return status == "success"
+
+    def _check_funds(self, cur) -> None:
+        """Mark which symbols are funds, once each. Never fails the price refresh."""
+        if self._fund_check is None:
+            return
+        try:
+            symbols = [
+                r[0]
+                for r in cur.execute(
+                    "SELECT symbol FROM instruments i WHERE NOT is_index AND is_fund IS NULL"
+                    " AND EXISTS (SELECT 1 FROM daily_bars b WHERE b.symbol = i.symbol)"
+                    " ORDER BY symbol"
+                ).fetchall()
+            ]
+            if not symbols:
+                return
+            progress = self._new_progress("funds")
+            progress["total"] = len(symbols)
+            self._progress = progress
+            failures = 0
+            last_report = time.monotonic()
+            with ThreadPoolExecutor(max_workers=FUND_CHECK_WORKERS) as pool:
+                # Small batches, so giving up leaves the rest unasked.
+                for at in range(0, len(symbols), FUND_CHECK_GIVE_UP):
+                    batch = symbols[at : at + FUND_CHECK_GIVE_UP]
+                    jobs = {pool.submit(self._fund_check, symbol): symbol for symbol in batch}
+                    for job in as_completed(jobs):
+                        progress["done"] += 1
+                        try:
+                            is_fund = job.result()
+                        except Exception as e:
+                            logger.warning("Could not check %s for ETF: %s", jobs[job], e)
+                            progress["errors"] += 1
+                            failures += 1
+                            continue
+                        failures = 0
+                        cur.execute(
+                            "UPDATE instruments SET is_fund = ? WHERE symbol = ?",
+                            [is_fund, jobs[job]],
+                        )
+                    if failures >= FUND_CHECK_GIVE_UP:
+                        logger.warning("Stopping the ETF check; the next update tries again")
+                        break
+                    if time.monotonic() - last_report >= PROGRESS_SECONDS:
+                        self._report()
+                        last_report = time.monotonic()
+            self._report()
+        except Exception as e:
+            logger.warning("ETF check failed: %s", e)
 
     def _refresh(self, cur) -> tuple[int, list[str]]:
         today = self._today()

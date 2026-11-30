@@ -21,6 +21,8 @@ export type BacktestResult = {
   start: string;
   end: string;
   dates: string[];
+  /** Symbols not yet told apart from ETFs, so the test may hold some ETFs. */
+  etf_unchecked: number;
   series: Record<LineKey, number[]>;
   summary: Record<LineKey, { total_gain_pct: number; worst_fall_pct: number }> & {
     months_beat_average: number;

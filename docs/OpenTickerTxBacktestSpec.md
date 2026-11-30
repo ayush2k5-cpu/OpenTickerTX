@@ -136,6 +136,6 @@ No real money moves. The app states what the test leaves out, next to every resu
 
 - Results will look better than reality. Companies delisted before the data was first stored are missing, and index universes use today's members.
 - Measured on 2026-12-01 on one machine: a download from one year to five took about 35 minutes and grew the data file from 45 MB to 120 MB.
-- Found on real data: NSE index history starts 2024-10-07. Decision of the project owner (2026-12-01): the history download takes older Nifty 50 days from yfinance. The history tool also returns another security of the same company on some days; the app asks again and leaves empty any day that never shows the share price.
+- Found on real data: NSE index history starts 2024-10-07. Decision of the project owner (2026-12-01): the history download takes older Nifty 50 days from yfinance, and ETFs are left out of backtests when they can be identified reliably (rule in `BacktestMaths.md`). The history tool also returns another security of the same company on some days; the app asks again and leaves empty any day that never shows the share price.
 - The download makes many more calls than a daily update. The existing early stop on a high failure rate applies.
 - Data stays on the user's machine, under the terms already described in the data sources document.
