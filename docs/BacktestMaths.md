@@ -4,7 +4,7 @@ The exact rules behind the Backtest button. The engine and its tests follow this
 
 ## 1. Dates
 
-- **Calendar**: the dates of the stored `Nifty 50` bars that have a close, oldest first. The last one is the **end date**.
+- **Calendar**: the dates of the stored `Nifty 50` bars that have a close, oldest first. The last one is the **end date**. Days older than NSE's index history come from yfinance (see `DataSources.md`).
 - **Signal date S**: the last calendar date of a calendar month, only when the calendar also has a date in a later month. The month that holds the end date therefore never has a signal date.
 - **Trade date T**: the next calendar date after S.
 - **Holding period**: from the close of one trade date to the close of the next trade date. It is **complete** when both trade dates exist.

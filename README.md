@@ -96,7 +96,7 @@ To test over longer horizons, you can download up to 5 years of historical price
 
 **Time and storage estimates:**
 - Downloading 5 years of history takes **about 40 minutes** and grows the database from about 45 MB to **about 120 MB** (measured once, on one machine).
-- Backtests start no earlier than October 2024: NSE index history begins there, and the test uses Nifty 50 trading days.
+- NSE index history begins in October 2024. The download takes older Nifty 50 days from Yahoo Finance through `yfinance`; other indices stay shorter.
 - NSE sometimes returns a company's bond in place of its share. The app asks again; days that never show the share price are left empty.
 - If interrupted, rerunning resumes where it stopped; finished stocks are kept.
 
@@ -201,7 +201,7 @@ This repository ships **no NSE market data**. Each user fetches data directly on
   - [NSE India MCP](https://mcp.nseindia.in/)
   - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
   - [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use) (index members and company names, see `docs/DataSources.md`)
-  - `yfinance` (fundamentals): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
+  - `yfinance` (fundamentals and older Nifty 50 days): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
 
 ---
 

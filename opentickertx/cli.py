@@ -18,6 +18,7 @@ from opentickertx.refresh import MAX_YEARS, Refresher
 from opentickertx.settings import get_fetch_universes, set_fetch_universes
 from opentickertx.store import NewerSchemaError, open_store
 from opentickertx.universes import refresh_universes
+from opentickertx.yahoo_index import yahoo_index_bars
 from opentickertx.yfinance_source import YFinanceSource
 
 HOST = "127.0.0.1"
@@ -67,7 +68,8 @@ def ensure_ui_built() -> Path:
 
 
 def make_refresher(config: Config, con) -> Refresher:
-    return Refresher(con, NseMcpSource(), config.backfill_years, config.workers)
+    source = NseMcpSource(older_index=yahoo_index_bars)
+    return Refresher(con, source, config.backfill_years, config.workers)
 
 
 def make_fundamentals(con) -> FundamentalsRefresher:

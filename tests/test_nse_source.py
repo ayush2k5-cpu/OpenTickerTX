@@ -10,7 +10,7 @@ import pytest
 from opentickertx import nse_source
 from opentickertx.nse_source import LIST_CAP, LIVE_URL, NseError, NseMcpSource
 from opentickertx.refresh import Refresher
-from opentickertx.source import Quote
+from opentickertx.source import Bar, Quote
 
 NSE = Path(__file__).parent / "fixtures" / "nse"
 
@@ -157,6 +157,30 @@ def test_index_history_fills_a_skipped_stretch_and_stops_where_data_ends():
 
     assert [b.date for b in bars] == [date(2024, 10, 7), date(2024, 11, 29), date(2024, 12, 2)]
     assert [c[1]["endDate"] for c in replies.calls] == ["2025-11-20", "2024-12-01", "2024-10-06"]
+
+
+def test_index_history_older_than_the_source_comes_from_the_second_source():
+    def answer(tool, args):
+        if args["endDate"] == "2025-11-20":
+            row = {"date": "2024-10-07", "open": 10, "high": 11, "low": 9, "close": 10}
+            return {"data": [row], "next_end_date": None}
+        return {"error": "No data for index 'Nifty 50'"}
+
+    asked = []
+
+    def older(index, start, end):
+        asked.append((index, start, end))
+        return [Bar(index, start, 1, 1, 1, 1, None, 0)]
+
+    src = NseMcpSource(lambda url, tool, args: answer(tool, args), older_index=older)
+
+    bars = src.fetch_index_bars("Nifty 50", date(2021, 12, 1), date(2025, 11, 20))
+
+    assert [b.date for b in bars] == [date(2021, 12, 1), date(2024, 10, 7)]
+    assert asked == [("Nifty 50", date(2021, 12, 1), date(2024, 10, 6))]
+    # A start that only misses a weekend and holidays asks no one else.
+    src.fetch_index_bars("Nifty 50", date(2024, 10, 1), date(2025, 11, 20))
+    assert len(asked) == 1
 
 
 def test_history_chains_windows_with_next_end_date():

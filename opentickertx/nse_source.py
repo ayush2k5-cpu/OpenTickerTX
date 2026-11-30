@@ -28,8 +28,11 @@ MAX_PREFIX_LEN = 4
 EQUITY_SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
 # The same request can answer with the share one time and the other security the next.
 SERIES_ASKS = 4
+# A shorter hole at the start of an index range is a weekend or holidays, not missing history.
+OLDER_INDEX_GAP = timedelta(days=10)
 
 Caller = Callable[[str, str, dict], dict]
+OlderIndex = Callable[[str, date, date], list[Bar]]
 logger = logging.getLogger(__name__)
 
 
@@ -212,9 +215,15 @@ def close_sessions() -> None:
 
 
 class NseMcpSource:
-    def __init__(self, caller: Caller = mcp_caller, sleep: Callable[[float], None] = time.sleep):
+    def __init__(
+        self,
+        caller: Caller = mcp_caller,
+        sleep: Callable[[float], None] = time.sleep,
+        older_index: OlderIndex | None = None,
+    ):
         self._caller = caller
         self._sleep = sleep
+        self._older_index = older_index
 
     def close(self) -> None:
         close_sessions()
@@ -333,7 +342,11 @@ class NseMcpSource:
             for r, day, volume in _valid_bar_rows(rows, index=True)
             if start <= day <= end
         ]
-        return sorted(bars, key=lambda bar: bar.date)
+        bars.sort(key=lambda bar: bar.date)
+        before = bars[0].date - timedelta(days=1) if bars else end
+        if self._older_index and before - start > OLDER_INDEX_GAP:
+            bars = self._older_index(index, start, before) + bars
+        return bars
 
     def fetch_latest_bars(self, symbols: list[str]) -> list[Bar]:
         rows = []
