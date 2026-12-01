@@ -32,6 +32,7 @@ class Bar:
     volume: int
     turnover: float | None = None
     trades: int | None = None
+    source: str = "nse"  # nse or yahoo
 
 
 @dataclass(frozen=True)
