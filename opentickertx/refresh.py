@@ -7,6 +7,7 @@ trading day is missing.
 """
 
 import logging
+import random
 import threading
 import time
 import unicodedata
@@ -72,9 +73,11 @@ class Refresher:
         sleep: Callable[[float], None] = time.sleep,
         fund_check: Callable[[str], bool | None] | None = None,
         share_history: Callable[[str, date, date], list[Bar]] | None = None,
+        shuffle: Callable[[list], None] = random.shuffle,
     ):
         self._fund_check = fund_check
         self._share_history = share_history
+        self._shuffle = shuffle
         self._con = con
         self._source = source
         self._years = max(1, min(years, MAX_YEARS))
@@ -304,6 +307,9 @@ class Refresher:
             ).fetchall()
             if not candidates:
                 return
+            # A new order each run: stocks Yahoo cannot answer must not stop the fill
+            # in front of the same later stocks every time.
+            self._shuffle(candidates)
             remaining_days = sum(len(missing) for _, _, _, missing in candidates)
             progress = self._new_progress("gaps")
             progress["total"] = len(candidates)

@@ -46,6 +46,10 @@ def seed_gaps(con, seed, *symbols):
         seed.daily_bars(symbol, [nse_row(0), nse_row(2)])
 
 
+def keep_order(candidates):
+    """Ask in symbol order, so a test can say who is asked first."""
+
+
 def coverage(con):
     return con.execute("SELECT * FROM gap_fill_coverage ORDER BY symbol").fetchall()
 
@@ -140,7 +144,9 @@ def test_request_failure_leaves_refresh_successful_and_rate_limit_stops_immediat
             raise error
         return [yahoo_row(symbol, n) for n in range(3)]
 
-    refresher = Refresher(con, source(tmp_path), today=lambda: TODAY, share_history=fetch)
+    refresher = Refresher(
+        con, source(tmp_path), today=lambda: TODAY, share_history=fetch, shuffle=keep_order
+    )
     assert refresher.run()
     assert refresher.status()["last_error"] is None
     assert progress[0]["kind"] == "gaps" and progress[0]["remaining"] == 2
@@ -165,9 +171,36 @@ def test_twenty_consecutive_failed_requests_stop_gap_fill(con, seed, tmp_path):
             return [yahoo_row(symbol, n) for n in range(3)]
         raise OSError("offline")
 
-    assert Refresher(con, source(tmp_path), today=lambda: TODAY, share_history=fetch).run()
+    refresher = Refresher(
+        con, source(tmp_path), today=lambda: TODAY, share_history=fetch, shuffle=keep_order
+    )
+    assert refresher.run()
     assert asked == symbols[:-1]
     assert coverage(con) == [(succeeds, day(0), day(2))]
+
+
+def test_symbols_yahoo_cannot_answer_do_not_block_the_same_stock_every_run(con, seed, tmp_path):
+    unknown = [f"S{n:02d}" for n in range(GAP_FILL_GIVE_UP)]
+    seed_gaps(con, seed, *unknown, "ZZZ")
+
+    def fetch(symbol, start, end):
+        if symbol != "ZZZ":
+            raise OSError("no timezone found")
+        return [yahoo_row(symbol, n) for n in range(3)]
+
+    # In symbol order the failures come first and stop the fill before ZZZ. A new order reaches it.
+    orders = iter([keep_order, list.reverse])
+    refresher = Refresher(
+        con,
+        source(tmp_path),
+        today=lambda: TODAY,
+        share_history=fetch,
+        shuffle=lambda candidates: next(orders)(candidates),
+    )
+    assert refresher.run()
+    assert coverage(con) == []
+    assert refresher.run()
+    assert coverage(con) == [("ZZZ", day(0), day(2))]
 
 
 def test_history_download_makes_earlier_gaps_eligible(con, seed, tmp_path):
