@@ -62,7 +62,7 @@ The **average stock line** treats every testable stock as a match.
 
 ### 4a. Which symbols are funds
 
-NSE's data does not say. After a price refresh the app asks yfinance once about each symbol it has not checked. A symbol is a fund when Yahoo gives it **no sector** and its name contains `ETF`, `BeES`, `Exchange Traded`, `Mutual Fund` or an `AMC -` prefix. A symbol Yahoo cannot name stays unchecked, is tested like a share, and is asked about again. The result reports how many are unchecked in `etf_unchecked`.
+NSE's data does not say. After a price refresh the app asks yfinance once about each symbol it has not checked. A symbol is a fund when Yahoo gives it **no sector** and its name contains `ETF`, `BeES`, `Exchange Traded`, `Mutual Fund` or an `AMC -` prefix. A symbol Yahoo types as `ETF`, `MUTUALFUND` or `INDEX` is also a fund: Yahoo sometimes names a listed fund after the index it tracks (NV20 came back as "NIFTY50 VALUE 20", type `INDEX`). A symbol Yahoo cannot name stays unchecked, is tested like a share, and is asked about again. The result reports how many are unchecked in `etf_unchecked`.
 
 ## 5. Money
 
