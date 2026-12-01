@@ -7,9 +7,11 @@ trading day is missing.
 """
 
 import logging
+import random
 import threading
 import time
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from contextvars import copy_context
@@ -17,11 +19,12 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
+from opentickertx.gap_fill import REQUEST_MARGIN, fill_missing
 from opentickertx.metrics import METRIC_COLUMNS, compute_metrics
 from opentickertx.mood import write_mood
 from opentickertx.nse_source import McpSessions
 from opentickertx.scores import write_scores
-from opentickertx.source import Bar, CorporateAction, MarketSource
+from opentickertx.source import Bar, CorporateAction, HistoryRateLimitError, MarketSource
 from opentickertx.store import insert_bars, read_bars, replace_corporate_actions
 
 SOURCE_FLOOR = date(2021, 11, 22)
@@ -33,6 +36,7 @@ PROGRESS_SECONDS = 30
 FUND_CHECK_WORKERS = 2
 # This many lookups failing one after another means the source is down or throttling.
 FUND_CHECK_GIVE_UP = 20
+GAP_FILL_GIVE_UP = 20
 ABORT_MIN_STEPS = 50
 ABORT_FAILURE_RATIO = 0.10
 logger = logging.getLogger(__name__)
@@ -68,8 +72,12 @@ class Refresher:
         today: Callable[[], date] = date.today,
         sleep: Callable[[float], None] = time.sleep,
         fund_check: Callable[[str], bool | None] | None = None,
+        share_history: Callable[[str, date, date], list[Bar]] | None = None,
+        shuffle: Callable[[list], None] = random.shuffle,
     ):
         self._fund_check = fund_check
+        self._share_history = share_history
+        self._shuffle = shuffle
         self._con = con
         self._source = source
         self._years = max(1, min(years, MAX_YEARS))
@@ -195,9 +203,7 @@ class Refresher:
                 finally:
                     sessions.close()
             if not self._aborted or kind == "history":
-                self._write_metrics(cur)
-                write_mood(cur)
-                write_scores(cur)
+                self._write_analytics(cur)
             status = "failed" if errors else "success"
             error = None
             if errors:
@@ -213,6 +219,7 @@ class Refresher:
         else:
             if not self._aborted:
                 self._check_funds(cur)
+                self._fill_gaps(cur)
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
         cur.execute(
@@ -269,6 +276,137 @@ class Refresher:
             self._report()
         except Exception as e:
             logger.warning("ETF check failed: %s", e)
+
+    def _fill_gaps(self, cur) -> None:
+        """Fill missing share bars after the price job. Keep its result even if Yahoo fails."""
+        fetch = self._share_history
+        if fetch is None:
+            return
+        filled = refused = no_row = no_volume = unusable = 0
+        try:
+            candidates = cur.execute(
+                """
+                WITH spans AS (
+                    SELECT symbol, min(b.date) AS first_day, max(b.date) AS last_day
+                    FROM daily_bars b JOIN instruments i USING (symbol)
+                    WHERE NOT i.is_index GROUP BY symbol
+                ),
+                calendar AS (
+                    SELECT date FROM daily_bars WHERE symbol = 'Nifty 50' AND close IS NOT NULL
+                )
+                SELECT s.symbol, s.first_day, s.last_day, list(c.date ORDER BY c.date)
+                FROM spans s
+                JOIN calendar c ON c.date BETWEEN s.first_day AND s.last_day
+                LEFT JOIN gap_fill_coverage g ON g.symbol = s.symbol
+                LEFT JOIN daily_bars b ON b.symbol = s.symbol AND b.date = c.date
+                WHERE b.symbol IS NULL
+                  AND (g.symbol IS NULL OR c.date NOT BETWEEN g.first_day AND g.last_day)
+                GROUP BY s.symbol, s.first_day, s.last_day
+                ORDER BY s.symbol
+                """
+            ).fetchall()
+            if not candidates:
+                return
+            # A new order each run: stocks Yahoo cannot answer must not stop the fill
+            # in front of the same later stocks every time.
+            self._shuffle(candidates)
+            remaining_days = sum(len(missing) for _, _, _, missing in candidates)
+            progress = self._new_progress("gaps")
+            progress["total"] = len(candidates)
+            self._progress = progress
+            failures = 0
+            last_report = time.monotonic()
+            for symbol, first, last, missing in candidates:
+                try:
+                    rows = fetch(symbol, missing[0] - REQUEST_MARGIN, missing[-1] + REQUEST_MARGIN)
+                except HistoryRateLimitError as e:
+                    progress["errors"] += 1
+                    logger.warning("Stopping the price gap fill at %s: %s", symbol, e)
+                    break
+                except Exception as e:
+                    progress["errors"] += 1
+                    failures += 1
+                    logger.warning("Could not get Yahoo price history for %s: %s", symbol, e)
+                    if failures >= GAP_FILL_GIVE_UP:
+                        logger.warning(
+                            "Stopping the price gap fill after %d failed requests", failures
+                        )
+                        break
+                    continue
+                finally:
+                    progress["done"] += 1
+                    if time.monotonic() - last_report >= PROGRESS_SECONDS:
+                        self._report()
+                        last_report = time.monotonic()
+                failures = 0
+                try:
+                    result = self._fill_stock_gaps(cur, symbol, first, last, missing, rows)
+                except Exception as e:
+                    progress["errors"] += 1
+                    logger.warning("Could not fill price gaps for %s: %s", symbol, e)
+                    continue
+                filled += len(result.bars)
+                remaining_days -= len(missing)
+                refused_days = set()
+                for stretch in result.refusals:
+                    logger.warning(
+                        "Refused price gap for %s from %s to %s: %s",
+                        symbol,
+                        stretch.first,
+                        stretch.last,
+                        stretch.reason,
+                    )
+                    start = bisect_left(missing, stretch.first)
+                    end = bisect_right(missing, stretch.last)
+                    refused_days.update(missing[start:end])
+                returned = {bar.date: bar.volume for bar in rows}
+                unfilled = set(missing) - refused_days - {bar.date for bar in result.bars}
+                absent = len(unfilled - returned.keys())
+                zero_volume = sum(returned.get(day) == 0 for day in unfilled)
+                refused += len(refused_days)
+                no_row += absent
+                no_volume += zero_volume
+                unusable += len(unfilled) - absent - zero_volume
+            self._report()
+            line = (
+                f"Price gap fill: {filled} days filled. Left: {refused} in refused stretches,"
+                f" {no_row} with no Yahoo row, {no_volume} with zero volume,"
+                f" {unusable} with unusable rows, {remaining_days} not answered"
+            )
+            logger.info(line)
+            print(line, flush=True)
+        except Exception as e:
+            logger.warning("Price gap fill failed: %s", e)
+        if filled:
+            try:
+                self._write_analytics(cur)
+            except Exception as e:
+                logger.warning("Recomputing analytics after filling price gaps failed: %s", e)
+
+    def _fill_stock_gaps(self, cur, symbol, first, last, missing, rows):
+        stored = {
+            day: (close, source)
+            for day, close, source in cur.execute(
+                "SELECT date, close, source FROM daily_bars WHERE symbol = ?", [symbol]
+            ).fetchall()
+        }
+        factors = cur.execute(
+            "SELECT date, factor FROM adjustment_factors WHERE symbol = ?", [symbol]
+        ).fetchall()
+        result = fill_missing(rows, missing, stored, factors)
+        cur.execute("BEGIN")
+        try:
+            insert_bars(cur, result.bars)
+            if result.covered:
+                cur.execute(
+                    "INSERT OR REPLACE INTO gap_fill_coverage VALUES (?, ?, ?)",
+                    [symbol, first, last],
+                )
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
+        return result
 
     def _refresh(self, cur) -> tuple[int, list[str]]:
         today = self._today()
@@ -520,6 +658,11 @@ class Refresher:
         except Exception:
             cur.execute("ROLLBACK")
             raise
+
+    def _write_analytics(self, cur) -> None:
+        self._write_metrics(cur)
+        write_mood(cur)
+        write_scores(cur)
 
     def _sync_instruments(self, cur) -> None:
         listed = self._source.list_instruments()

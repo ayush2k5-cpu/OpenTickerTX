@@ -33,7 +33,16 @@ def yahoo_index_bars(
         if not start <= day <= end or not all(math.isfinite(p) and p > 0 for p in prices):
             continue
         volume = float(row["Volume"])
-        bars.append(Bar(index, day, *prices, None, int(volume) if math.isfinite(volume) else 0))
+        bars.append(
+            Bar(
+                index,
+                day,
+                *prices,
+                None,
+                int(volume) if math.isfinite(volume) else 0,
+                source="yahoo",
+            )
+        )
     # An empty answer is how yfinance often fails: say so, so the download is tried again.
     if not bars:
         raise RuntimeError(f"Yahoo returned no {index} history from {start} to {end}")

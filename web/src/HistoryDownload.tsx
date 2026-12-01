@@ -27,6 +27,7 @@ export default function HistoryDownload() {
 
   const running = status?.state === "running";
   const downloading = running && status?.kind === "history";
+  const finishing = running && (status?.kind === "funds" || status?.kind === "gaps");
   const short = status ? historyIsShort(status.history_start, new Date()) : false;
 
   return (
@@ -49,12 +50,12 @@ export default function HistoryDownload() {
           </p>
         </>
       )}
-      {running && status?.kind === "funds" && (
+      {finishing && status && (
         <p role="status">
-          Checking which symbols are ETFs: {status.done} of {status.done + status.remaining}. Keep the app open.
+          {status.kind === "gaps" ? "Filling missing price days" : "Checking which symbols are ETFs"}: {status.done} of {status.done + status.remaining}. Keep the app open.
         </p>
       )}
-      {running && !downloading && status?.kind !== "funds" && (
+      {running && !downloading && !finishing && (
         <p role="status">Another update is running. You can download after it finishes.</p>
       )}
       {status && !running && (short || status.last_error) && (

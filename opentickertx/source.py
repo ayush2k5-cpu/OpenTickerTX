@@ -10,6 +10,10 @@ from typing import Protocol
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
+class HistoryRateLimitError(RuntimeError):
+    """The history source is limiting requests."""
+
+
 @dataclass(frozen=True)
 class Instrument:
     symbol: str
@@ -32,6 +36,7 @@ class Bar:
     volume: int
     turnover: float | None = None
     trades: int | None = None
+    source: str = "nse"  # nse or yahoo
 
 
 @dataclass(frozen=True)

@@ -44,6 +44,8 @@ describe("refreshNotice", () => {
     expect(history?.text).toContain("Downloading older history: 1 of 4 steps (25%)");
     const funds = refreshNotice({ ...idle, state: "running", kind: "funds", done: 2, remaining: 2 });
     expect(funds?.text).toContain("Checking which symbols are ETFs: 2 of 4 steps (50%)");
+    const gaps = refreshNotice({ ...idle, state: "running", kind: "gaps", done: 1, remaining: 3 });
+    expect(gaps?.text).toContain("Filling missing price days: 1 of 4 steps (25%)");
     const n = refreshNotice({ ...idle, last_error: "1 of 9 steps failed" });
     expect(n?.tone).toBe("error");
     expect(n?.text).toContain("old or missing");

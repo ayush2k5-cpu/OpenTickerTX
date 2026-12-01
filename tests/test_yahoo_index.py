@@ -48,6 +48,7 @@ def test_maps_rows_in_range_and_skips_bad_ones():
         ("Nifty 50", date(2024, 1, 3), 12.0, 0),
     ]
     assert ticker.asked == ["^NSEI", ("2024-01-01", "2024-01-05")]
+    assert all(bar.source == "yahoo" for bar in bars)
 
 
 def test_other_indices_are_not_asked_for():

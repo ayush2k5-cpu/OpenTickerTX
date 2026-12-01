@@ -20,6 +20,7 @@ from opentickertx.store import NewerSchemaError, open_store
 from opentickertx.universes import refresh_universes
 from opentickertx.yahoo_funds import yahoo_is_fund
 from opentickertx.yahoo_index import yahoo_index_bars
+from opentickertx.yahoo_shares import yahoo_share_bars
 from opentickertx.yfinance_source import YFinanceSource
 
 HOST = "127.0.0.1"
@@ -70,7 +71,14 @@ def ensure_ui_built() -> Path:
 
 def make_refresher(config: Config, con) -> Refresher:
     source = NseMcpSource(older_index=yahoo_index_bars)
-    return Refresher(con, source, config.backfill_years, config.workers, fund_check=yahoo_is_fund)
+    return Refresher(
+        con,
+        source,
+        config.backfill_years,
+        config.workers,
+        fund_check=yahoo_is_fund,
+        share_history=yahoo_share_bars,
+    )
 
 
 def make_fundamentals(con) -> FundamentalsRefresher:
