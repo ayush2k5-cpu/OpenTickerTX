@@ -17,6 +17,8 @@ from opentickertx.nse_source import NseMcpSource
 from opentickertx.quotes import DelayedQuotes, utc_now
 from opentickertx.refresh import Refresher
 from opentickertx.routes import ROUTERS
+from opentickertx.yahoo_funds import yahoo_is_fund
+from opentickertx.yahoo_index import yahoo_index_bars
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
@@ -99,7 +101,9 @@ def create_app(
 
     app.state.con = con
     app.state.universe_lock = Lock()
-    app.state.refresher = refresher or Refresher(con, NseMcpSource())
+    app.state.refresher = refresher or Refresher(
+        con, NseMcpSource(older_index=yahoo_index_bars), fund_check=yahoo_is_fund
+    )
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
     for router in ROUTERS:
         app.include_router(router)

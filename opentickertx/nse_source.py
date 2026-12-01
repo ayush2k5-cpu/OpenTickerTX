@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from opentickertx.source import IST, Bar, CorporateAction, Instrument, Quote
 
@@ -23,13 +23,30 @@ LIST_CAP = 500
 BULK_SIZE = 50
 PREFIX_CHARS = string.ascii_uppercase + string.digits + "&-"
 MAX_PREFIX_LEN = 4
+# Share series. The history tool returns one row per day and sometimes picks another security of
+# the same company (a bond, a partly paid share, a T+0 settlement trade) with an unrelated price.
+EQUITY_SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
+# The same request can answer with the share one time and the other security the next.
+SERIES_ASKS = 4
+# A shorter hole at the start of an index range is a weekend or holidays, not missing history.
+OLDER_INDEX_GAP = timedelta(days=10)
 
 Caller = Callable[[str, str, dict], dict]
+OlderIndex = Callable[[str, date, date], list[Bar]]
 logger = logging.getLogger(__name__)
 
 
 class NseError(Exception):
     """The source answered, but with an error."""
+
+
+def _is_share(row: dict) -> bool:
+    return row.get("series") is None or row["series"] in EQUITY_SERIES
+
+
+def _equity_rows(rows: Iterable[dict]) -> Iterator[dict]:
+    """Rows for the share itself; any other series leaves that day as a gap."""
+    return filter(_is_share, rows)
 
 
 def _valid_bar_rows(
@@ -198,9 +215,15 @@ def close_sessions() -> None:
 
 
 class NseMcpSource:
-    def __init__(self, caller: Caller = mcp_caller, sleep: Callable[[float], None] = time.sleep):
+    def __init__(
+        self,
+        caller: Caller = mcp_caller,
+        sleep: Callable[[float], None] = time.sleep,
+        older_index: OlderIndex | None = None,
+    ):
         self._caller = caller
         self._sleep = sleep
+        self._older_index = older_index
 
     def close(self) -> None:
         close_sessions()
@@ -242,26 +265,47 @@ class NseMcpSource:
         rows: list[dict] = []
         cursor = end
         while cursor >= start:
+            args = {key: name, "months": months, "endDate": cursor.isoformat()}
             try:
-                data = self._call(
-                    EOD_URL, tool, {key: name, "months": months, "endDate": cursor.isoformat()}
-                )
+                data = self._call(EOD_URL, tool, args)
             except NseError as e:
-                if "not found" in str(e).lower():
+                message = str(e).lower()
+                # Both mean there is nothing this old: a newer listing, or an older index window.
+                if "not found" in message or "no data for index" in message:
                     break
                 raise
-            rows.extend(data.get("data", []))
+            window = data.get("data", [])
+            if key == "symbol":
+                window = self._prefer_shares(tool, args, window)
+            rows.extend(window)
             nxt = data.get("next_end_date")
             if not nxt or date.fromisoformat(nxt) >= cursor:
                 break
-            cursor = date.fromisoformat(nxt)
+            nxt = date.fromisoformat(nxt)
+            if key == "indexName" and window:
+                # An index reply can stop short of the window asked for, and next_end_date then
+                # jumps over the missing days. Continue from the oldest day actually received.
+                oldest = min(date.fromisoformat(row["date"]) for row in window)
+                nxt = min(cursor, oldest) - timedelta(days=1)
+            cursor = nxt
         return rows
+
+    def _prefer_shares(self, tool: str, args: dict, window: list[dict]) -> list[dict]:
+        """Ask again while some days came back as another security, and swap in any share row."""
+        for _ in range(SERIES_ASKS - 1):
+            if all(map(_is_share, window)):
+                break
+            try:
+                again = self._call(EOD_URL, tool, args).get("data", [])
+            except NseError as e:
+                logger.warning("Could not ask again for share prices: %s", e)
+                break
+            shares = {row.get("date"): row for row in again if _is_share(row)}
+            window = [r if _is_share(r) else shares.get(r.get("date"), r) for r in window]
+        return window
 
     def fetch_bars(self, symbol: str, start: date, end: date) -> list[Bar]:
         rows = self._history("get_stock_history", "symbol", symbol, 3, start, end)
-        # NSE sometimes returns a tiny T+0 settlement trade (series T0) in place of the
-        # day's normal row; it would corrupt the bar, so the day is left as a gap instead.
-        rows = (r for r in rows if r.get("series") != "T0")
         bars = [
             Bar(
                 symbol=symbol,
@@ -274,7 +318,7 @@ class NseMcpSource:
                 volume=volume,
                 turnover=r.get("totalTradedValue"),
             )
-            for r, day, volume in _valid_bar_rows(rows)
+            for r, day, volume in _valid_bar_rows(_equity_rows(rows))
             if start <= day <= end
         ]
         return sorted(bars, key=lambda bar: bar.date)
@@ -298,7 +342,11 @@ class NseMcpSource:
             for r, day, volume in _valid_bar_rows(rows, index=True)
             if start <= day <= end
         ]
-        return sorted(bars, key=lambda bar: bar.date)
+        bars.sort(key=lambda bar: bar.date)
+        before = bars[0].date - timedelta(days=1) if bars else end
+        if self._older_index and before - start > OLDER_INDEX_GAP:
+            bars = self._older_index(index, start, before) + bars
+        return bars
 
     def fetch_latest_bars(self, symbols: list[str]) -> list[Bar]:
         rows = []
@@ -317,7 +365,7 @@ class NseMcpSource:
                 volume=volume,
                 turnover=q["close"] * volume,
             )
-            for q, day, volume in _valid_bar_rows(rows)
+            for q, day, volume in _valid_bar_rows(_equity_rows(rows))
         ]
 
     def fetch_quotes(self, symbols: list[str]) -> list[Quote]:

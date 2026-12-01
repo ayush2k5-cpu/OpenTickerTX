@@ -10,7 +10,7 @@ import pytest
 from opentickertx import nse_source
 from opentickertx.nse_source import LIST_CAP, LIVE_URL, NseError, NseMcpSource
 from opentickertx.refresh import Refresher
-from opentickertx.source import Quote
+from opentickertx.source import Bar, Quote
 
 NSE = Path(__file__).parent / "fixtures" / "nse"
 
@@ -98,6 +98,89 @@ def test_history_drops_t0_settlement_rows():
 
     assert len(bars) == 62
     assert all(b.volume > 1 for b in bars)
+
+
+def test_history_and_latest_quotes_drop_other_securities_of_the_same_company():
+    data = fixture("eod_stock_history")
+    for i, series in enumerate(("N5", "P1", "BE")):
+        data["data"][i] = dict(data["data"][i], series=series)
+    src, _ = source(lambda tool, args: data)
+
+    assert len(src.fetch_bars("ACME", date(2026, 8, 13), date(2026, 11, 13))) == 61
+
+    day = {"date": "2026-11-13", "open": 5, "high": 6, "low": 4, "close": 5, "volume": 1}
+    quotes = [
+        day | {"symbol": "BOND", "series": "N1"},
+        day | {"symbol": "SHARE", "series": "EQ"},
+        day | {"symbol": "PLAIN"},
+    ]
+    src, _ = source(lambda tool, args: {"quotes": quotes})
+
+    assert [b.symbol for b in src.fetch_latest_bars(["BOND", "SHARE", "PLAIN"])] == [
+        "SHARE",
+        "PLAIN",
+    ]
+
+
+def test_history_asks_again_until_the_share_row_appears():
+    good = fixture("eod_stock_history")
+    bond = dict(good, data=[dict(row) for row in good["data"]])
+    bond["data"][0]["series"] = bond["data"][1]["series"] = "N5"
+    second = dict(good, data=[dict(row) for row in good["data"]])
+    second["data"][1]["series"] = "N5"
+    answers = [bond, second, bond, bond]
+    src, replies = source(lambda tool, args: answers.pop(0))
+
+    bars = src.fetch_bars("ACME", date(2026, 8, 13), date(2026, 11, 13))
+
+    # One day turns up on the second ask; the other never does and stays a gap.
+    assert len(bars) == 62
+    assert len(replies.calls) == 4
+
+
+def test_index_history_fills_a_skipped_stretch_and_stops_where_data_ends():
+    def row(day):
+        return {"date": day, "open": 10, "high": 11, "low": 9, "close": 10}
+
+    replies_by_end = {
+        # The reply starts well after the window asked for, and next_end_date skips the rest.
+        "2025-11-20": {"data": [row("2024-12-02")], "next_end_date": "2024-11-19"},
+        "2024-12-01": {
+            "data": [row("2024-11-29"), row("2024-10-07")],
+            "next_end_date": "2023-12-01",
+        },
+        "2024-10-06": {"error": "No data for index 'Nifty 50' between 2023-10-06 and 2024-10-06"},
+    }
+    src, replies = source(lambda tool, args: replies_by_end[args["endDate"]])
+
+    bars = src.fetch_index_bars("Nifty 50", date(2021, 12, 1), date(2025, 11, 20))
+
+    assert [b.date for b in bars] == [date(2024, 10, 7), date(2024, 11, 29), date(2024, 12, 2)]
+    assert [c[1]["endDate"] for c in replies.calls] == ["2025-11-20", "2024-12-01", "2024-10-06"]
+
+
+def test_index_history_older_than_the_source_comes_from_the_second_source():
+    def answer(tool, args):
+        if args["endDate"] == "2025-11-20":
+            row = {"date": "2024-10-07", "open": 10, "high": 11, "low": 9, "close": 10}
+            return {"data": [row], "next_end_date": None}
+        return {"error": "No data for index 'Nifty 50'"}
+
+    asked = []
+
+    def older(index, start, end):
+        asked.append((index, start, end))
+        return [Bar(index, start, 1, 1, 1, 1, None, 0)]
+
+    src = NseMcpSource(lambda url, tool, args: answer(tool, args), older_index=older)
+
+    bars = src.fetch_index_bars("Nifty 50", date(2021, 12, 1), date(2025, 11, 20))
+
+    assert [b.date for b in bars] == [date(2021, 12, 1), date(2024, 10, 7)]
+    assert asked == [("Nifty 50", date(2021, 12, 1), date(2024, 10, 6))]
+    # A start that only misses a weekend and holidays asks no one else.
+    src.fetch_index_bars("Nifty 50", date(2024, 10, 1), date(2025, 11, 20))
+    assert len(asked) == 1
 
 
 def test_history_chains_windows_with_next_end_date():

@@ -55,6 +55,12 @@ opentickertx update
 
 The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It is fast, safe, and designed for scheduled runs.
 
+To extend price history backwards for longer backtests (up to 5 years):
+```bash
+opentickertx update --history 5
+```
+Or use the **Download older history** button in the app.
+
 ### Nifty Index Lists
 
 Automatic downloads of Nifty 50, Nifty 100, and Nifty 500 member lists are off by default. The Market page asks once. You can change your choice in Settings anytime. The Nifty Indices site terms bar automated fetching without written consent. [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use)
@@ -72,6 +78,33 @@ opentickertx update --fundamentals
 ```
 
 The first app start pulls them in the background once the Nifty 500 list is loaded (about 10 minutes). A rerun skips stocks fetched in the last 6 days, so a stopped run picks up where it left off, and a failed stock keeps its old numbers. Plain `opentickertx update` stays prices only.
+
+### Backtesting and Older History
+
+The Screener page includes a **Backtest** button to test the current filters against historical market data. It replays the screen month-by-month, investing equally across matching stocks on the next trading day with 0.25% trading cost, and compares performance against Nifty 50 and the average testable stock.
+
+Backtests require at least six complete holding months of history and support price, volume, and technical filters.
+
+To test over longer horizons, you can download up to 5 years of historical price data (extending back to November 2021):
+
+- **In the app:** Click **Download older history** in Settings or inside the Backtest panel when history is short.
+- **From the terminal:** Run:
+  ```bash
+  opentickertx update --history 5
+  ```
+  (`--history` takes any whole number of years from 1 to 5).
+
+**Time and storage estimates:**
+- Downloading 5 years of history takes **about 40 minutes** and grows the database from about 45 MB to **about 120 MB** (measured once, on one machine).
+- ETFs and other funds are left out of backtests. The app tells them apart with `yfinance` after a price update; the first check of the whole market takes about 10 minutes.
+- NSE index history begins in October 2024. The download takes older Nifty 50 days from Yahoo Finance through `yfinance`; other indices stay shorter.
+- NSE sometimes returns a company's bond in place of its share. The app asks again; days that never show the share price are left empty.
+- If interrupted, rerunning resumes where it stopped; finished stocks are kept.
+
+**Limits of backtest results:**
+- Results will look better than reality: companies delisted or dropped from an index before the data was stored are missing (survivorship bias).
+- Dividends, profit taxes, and corporate demergers are not handled.
+- Past results do not promise future performance. Backtests show signals only and never constitute investment advice or price targets.
 
 ---
 
@@ -169,7 +202,7 @@ This repository ships **no NSE market data**. Each user fetches data directly on
   - [NSE India MCP](https://mcp.nseindia.in/)
   - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
   - [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use) (index members and company names, see `docs/DataSources.md`)
-  - `yfinance` (fundamentals): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
+  - `yfinance` (fundamentals and older Nifty 50 days): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
 
 ---
 

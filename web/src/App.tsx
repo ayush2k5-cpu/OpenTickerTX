@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router";
 import { formatAsOf, refreshNotice, type RefreshStatus } from "./format";
 import { PAGES } from "./pages/registry";
+import { RefreshContext } from "./refresh";
 import StockSearch from "./StockSearch";
 import { ThemeToggle, Wordmark } from "./ui";
 
@@ -63,11 +64,13 @@ export default function App() {
         </div>
       )}
       <main className="content">
-        <Routes>
-          {PAGES.map(({ path, component: Page }) => (
-            <Route key={path} path={path} element={<Page key={path === "/" ? marketRevision : path} />} />
-          ))}
-        </Routes>
+        <RefreshContext.Provider value={{ status: refresh, report: setRefresh }}>
+          <Routes>
+            {PAGES.map(({ path, component: Page }) => (
+              <Route key={path} path={path} element={<Page key={path === "/" ? marketRevision : path} />} />
+            ))}
+          </Routes>
+        </RefreshContext.Provider>
       </main>
       <footer className="footer">
         <div>Not investment advice. Not SEBI registered. OpenTickerTX provides market signals only, never buy or sell recommendations.</div>

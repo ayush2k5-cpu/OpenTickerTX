@@ -1,19 +1,22 @@
 # Data Sources
 
-Every outside data source the app reads, what it gives, and what its terms say. Checked 2026-11-21; yfinance added 2026-11-28.
+Every outside data source the app reads, what it gives, and what its terms say. Checked 2026-11-21; yfinance added 2026-11-28, and its index use on 2026-12-01.
 
 ## NSE MCP (prices, corporate actions, index history)
 
 Used for daily bars, corporate actions and index history. See `NseMcpNotes.md` for the tools.
 Bulk-update bars approximate turnover as close × volume because `get_bulk_quote` omits it.
 Backfill and gap fills use the reported `totalTradedValue` from stock history.
+The historical price download (`opentickertx update --history N` and the in-app history button) extends stored history backwards up to five years, making many more requests than a routine daily update. It runs under the same personal, local-use terms: data stays on the user's machine and is not redistributed.
 NSE terms of use: https://www.nseindia.in/nse-terms-of-use
 
-## yfinance (company fundamentals, Nifty 500 only)
+## yfinance (company fundamentals for the Nifty 500, and older Nifty 50 days)
 
 - Library: `yfinance` (Apache-2.0), an unofficial open-source wrapper around Yahoo Finance. Symbols use the `.NS` suffix
 - Gives: annual and quarterly income statement, balance sheet and cash flow (4 to 5 fiscal years, 2 to 7 quarters), plus market cap, trailing P/E, P/B, EV/EBITDA, dividend yield, sector and industry labels
 - Used for: fundamentals filters, the scorecard, red flags, peer compare and forecasts. Fetched by `opentickertx/yfinance_source.py` behind the `FundamentalsSource` seam, so another source can replace it
+- Also used to tell ETFs and other funds apart from shares (`opentickertx/yahoo_funds.py`): one name and sector lookup per symbol after a price refresh, about 10 minutes the first time for the whole market, then only new symbols. On 2026-12-01 the rule marked 367 of 2,957 symbols as funds; none had a sector, and the 8 other symbols without a sector were companies
+- Also used by the history download for Nifty 50 days older than NSE's index history (before 2024-10-07), fetched by `opentickertx/yahoo_index.py` as `^NSEI`. On 2026-12-01 its closes equalled NSE's on all 250 days compared, and its days matched the stored market days. Other indices are not taken from Yahoo
 - Quirks: banks and other lenders have no operating income, EBIT, current assets or current liabilities, and no EV/EBITDA. Some companies report statements in another currency (Infosys in USD), so the app uses only ratios within the statements. Checked on 20 stocks on 2026-11-28 (findings in the project research notes)
 
 ### What the terms say

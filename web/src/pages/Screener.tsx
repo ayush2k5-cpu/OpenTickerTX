@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import BacktestPanel from "../BacktestPanel";
 import {
   OP_LABELS,
   addDraft,
@@ -192,6 +193,7 @@ export default function Screener() {
     { id: "name", label: "Company" },
     ...(result?.columns ?? []).map((id) => ({ id, label: byId.get(id)?.label ?? id })),
   ];
+  const tested = toDefinition(drafts, null, 100, universe);
   const currentUniverse = universes.find((u) => u.id === universe);
   const unavailable = universes.length > 0 && !currentUniverse;
   const hasIndexOptions = universes.some((u) => u.id !== "all" && u.id !== "watchlist");
@@ -448,6 +450,13 @@ export default function Screener() {
           <p role="status" className="screener-count">
             {result ? <><strong>{plain(result.count)}</strong> {result.count === 1 ? "match" : "matches"}</> : "Running screen…"}
           </p>
+
+          <BacktestPanel
+            key={JSON.stringify([tested.universe, tested.conditions])}
+            definition={tested}
+            fields={fields}
+            unfinished={drafts.length - tested.conditions.length}
+          />
 
           {result && result.rows.length > 0 && (
             <div className="table-wrap">
