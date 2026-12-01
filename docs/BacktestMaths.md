@@ -10,6 +10,12 @@ The exact rules behind the Backtest button. The engine and its tests follow this
 - **Holding period**: from the close of one trade date to the close of the next trade date. It is **complete** when both trade dates exist.
 - **Part period**: from the last trade date to the end date. It counts in the daily values, total gain and worst fall. It does not count in "months beating the average" or "usual number of stocks held". When the last trade date is the end date, the part period has no length and is still listed.
 
+After each price refresh, missing share bars on this calendar can be filled from Yahoo when
+nearby NSE closes match after reversing Yahoo's split and bonus adjustments. The backtest uses
+these bars alongside the original bars and applies the same adjustment factors on read.
+`daily_bars.source` records `yahoo` for filled share bars and the older Nifty 50 bars, and `nse`
+for NSE bars. Days without a usable, matched bar stay missing. See `DataSources.md`.
+
 ## 2. First signal date
 
 The first signal date is the first S where the calendar is long enough for **every** filter in the screen, and for the 20 bars that the traded value floor needs. With several filters, the strictest one decides.

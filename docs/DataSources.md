@@ -6,7 +6,7 @@ Every outside data source the app reads, what it gives, and what its terms say. 
 
 Used for daily bars, corporate actions and index history. See `NseMcpNotes.md` for the tools.
 Bulk-update bars approximate turnover as close × volume because `get_bulk_quote` omits it.
-Backfill and gap fills use the reported `totalTradedValue` from stock history.
+NSE stock history uses the reported `totalTradedValue`.
 The historical price download (`opentickertx update --history N` and the in-app history button) extends stored history backwards up to five years, making many more requests than a routine daily update. It runs under the same personal, local-use terms: data stays on the user's machine and is not redistributed.
 NSE terms of use: https://www.nseindia.in/nse-terms-of-use
 
@@ -18,6 +18,25 @@ NSE terms of use: https://www.nseindia.in/nse-terms-of-use
 - Also used to tell ETFs and other funds apart from shares (`opentickertx/yahoo_funds.py`): one name and sector lookup per symbol after a price refresh, about 10 minutes the first time for the whole market, then only new symbols. On 2026-12-01 the rule marked 367 of 2,957 symbols as funds; none had a sector, and the 8 other symbols without a sector were companies
 - Also used by the history download for Nifty 50 days older than NSE's index history (before 2024-10-07), fetched by `opentickertx/yahoo_index.py` as `^NSEI`. On 2026-12-01 its closes equalled NSE's on all 250 days compared, and its days matched the stored market days. Other indices are not taken from Yahoo
 - Quirks: banks and other lenders have no operating income, EBIT, current assets or current liabilities, and no EV/EBITDA. Some companies report statements in another currency (Infosys in USD), so the app uses only ratios within the statements. Checked on 20 stocks on 2026-11-28 (findings in the project research notes)
+
+### Filling missing share price days
+
+After a price refresh and ETF check, the app requests Yahoo share history for missing Nifty 50
+trading days between each symbol's first and last stored bars. Each request adds 20 calendar days
+on either side for comparison. The app reverses Yahoo's split and bonus adjustments using stored
+NSE factors, and fills a stretch only when the nearest comparable NSE closes agree within 0.5%.
+It checks up to five comparable days on each side and requires at least one comparison.
+Days without trades stay missing, and turnover for filled days is close times volume. Successful
+coverage is saved so future refreshes can target newly eligible days, including older history.
+Requests run one at a time. A rate limit, or 20 failed requests in a row, stops the fill until
+the next update.
+
+On a five-year file on 2026-12-01 the fill added 7,220 of 23,437 missing days in about 3 minutes.
+Most of the rest showed volume 0 on Yahoo. That usually means no trade, but not always: IRFC
+traded on 2024-01-15 and Yahoo shows volume 0, so that day stays missing.
+
+The `daily_bars.source` column records `nse` for NSE bars and `yahoo` for filled share days and
+the older Nifty 50 bars. Existing bars are kept.
 
 ### What the terms say
 

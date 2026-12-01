@@ -141,3 +141,15 @@ def test_zero_volume_and_unusable_rows_are_skipped():
     assert result.bars == []
     assert result.refusals == []
     assert result.covered
+
+
+def test_raw_volume_that_rounds_to_zero_is_skipped():
+    result = fill_missing(
+        [row(0), row(1, volume=1), row(2)],
+        [day(1)],
+        {day(0): (500.0, "nse"), day(2): (100.0, "nse")},
+        [(day(2), 0.2)],
+    )
+
+    assert result.bars == []
+    assert result.covered

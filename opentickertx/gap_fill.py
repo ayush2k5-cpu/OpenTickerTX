@@ -52,6 +52,8 @@ def _raw_bar(row: Bar, factors: Collection[tuple[date, float]]) -> Bar | None:
     if min(opened, high, low, close) <= 0 or high < low:
         return None
     volume = round(row.volume * factor)
+    if volume == 0:
+        return None
     return Bar(
         row.symbol, row.date, opened, high, low, close, None, volume, close * volume, source="yahoo"
     )

@@ -223,6 +223,16 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE instruments ADD COLUMN is_fund BOOLEAN;
     """,
+    """
+    ALTER TABLE daily_bars ADD COLUMN source VARCHAR DEFAULT 'nse';
+    CREATE TABLE gap_fill_coverage (
+        symbol VARCHAR PRIMARY KEY,
+        first_day DATE NOT NULL,
+        last_day DATE NOT NULL
+    );
+    UPDATE daily_bars SET source = 'yahoo'
+    WHERE symbol = 'Nifty 50' AND date < DATE '2024-10-07';
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -281,6 +291,7 @@ BAR_INSERT_COLUMNS = {
     "volume": "BIGINT",
     "turnover": "DOUBLE",
     "trades": "BIGINT",
+    "source": "VARCHAR",
 }
 
 
