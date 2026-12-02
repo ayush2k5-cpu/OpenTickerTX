@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { historyIsShort } from "./backtest";
-import { formatDay } from "./format";
+import { finishingText, formatDay } from "./format";
 import { RefreshContext, startHistoryDownload } from "./refresh";
 import { State, Tile } from "./ui";
 
@@ -52,7 +52,7 @@ export default function HistoryDownload() {
       )}
       {finishing && status && (
         <p role="status">
-          {status.kind === "gaps" ? "Filling missing price days" : "Checking which symbols are ETFs"}: {status.done} of {status.done + status.remaining}. Keep the app open.
+          {finishingText(status)}. Keep the app open.
         </p>
       )}
       {running && !downloading && !finishing && (

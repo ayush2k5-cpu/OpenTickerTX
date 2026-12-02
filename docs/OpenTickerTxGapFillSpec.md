@@ -39,7 +39,7 @@ Undoing Yahoo's split correction gave NSE's values on days before a split or bon
 - `factor` for day d is the product of stored split and bonus factors with an ex-date after d.
 - Open, high, low and close: Yahoo value divided by `factor`, rounded to 2 decimals.
 - Volume: Yahoo volume times `factor`, rounded to a whole number.
-- Turnover: close times volume. Previous close: close of the stored bar before, counting days filled in the same run. Trades: empty.
+- Turnover: close times volume. Previous close: close of the stored bar before, counting days filled in the same run, times the factors with an ex-date after that bar and up to day d. Trades: empty.
 - A row is skipped when a price is not a positive number, high is below low, or volume is 0.
 
 ### Match check
@@ -56,7 +56,7 @@ Undoing Yahoo's split correction gave NSE's values on days before a split or bon
 ### When it runs
 - After the ETF check, in the same background job, for the daily update, the first download and the history download. It is skipped when the price refresh stopped early.
 - Requests run one at a time, in a new random order on each run, so symbols Yahoo cannot answer do not block the same later stocks.
-- A rate limit stops the fill at once. 20 failed requests in a row also stop it. The next update continues.
+- A rate limit stops the fill at once. 20 failed requests in a row also stop it. The next update continues. An empty answer is one where Yahoo itself says it has no data; any other error body is a failed request.
 - A failed fill never changes the result of the price refresh.
 - When any day was filled, metrics, mood and scores are computed again.
 - The refresh banner and Settings show "Filling missing price days" with progress, as the ETF check does.

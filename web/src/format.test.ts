@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAsOf, refreshNotice, type RefreshStatus } from "./format";
+import { finishingText, formatAsOf, refreshNotice, type RefreshStatus } from "./format";
 
 describe("formatAsOf", () => {
   it("says so when the database is empty", () => {
@@ -37,6 +37,12 @@ describe("refreshNotice", () => {
   it("mentions failed steps while running", () => {
     const n = refreshNotice({ ...idle, state: "running", kind: "update", done: 1, remaining: 1, errors: 2 });
     expect(n?.text).toContain("2 failed");
+  });
+
+  it("says the gap fill counts stocks, not days", () => {
+    const status: RefreshStatus = { ...idle, state: "running", kind: "gaps", done: 3, remaining: 7 };
+    expect(finishingText(status)).toBe("Filling missing price days: 3 of 10 stocks");
+    expect(finishingText({ ...status, kind: "funds" })).toBe("Checking which symbols are ETFs: 3 of 10");
   });
 
   it("shows a clear message after a failed refresh", () => {

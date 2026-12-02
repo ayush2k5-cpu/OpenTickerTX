@@ -26,6 +26,14 @@ export type RefreshStatus = {
 
 export type RefreshNotice = { tone: "info" | "error"; text: string };
 
+/** Progress line for the steps that run after the prices are in. */
+export function finishingText({ kind, done, remaining }: RefreshStatus): string {
+  const total = done + remaining;
+  return kind === "gaps"
+    ? `Filling missing price days: ${done} of ${total} stocks`
+    : `Checking which symbols are ETFs: ${done} of ${total}`;
+}
+
 export function refreshNotice(status: RefreshStatus | null): RefreshNotice | null {
   if (!status) return null;
   if (status.state === "running") {

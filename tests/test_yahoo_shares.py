@@ -27,9 +27,16 @@ def test_share_history_keeps_yahoos_prices_and_defaults_missing_volume_to_zero()
     )
 
 
-def test_a_range_yahoo_has_no_data_for_is_an_empty_answer_not_a_failure():
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "No data found, symbol may be delisted",
+        "Data doesn't exist for startDate = 1, endDate = 2",
+    ],
+)
+def test_a_range_yahoo_has_no_data_for_is_an_empty_answer_not_a_failure(reason):
     ticker = Mock()
-    ticker.return_value.history.side_effect = YFPricesMissingError("AAA.NS", "")
+    ticker.return_value.history.side_effect = YFPricesMissingError("AAA.NS", "", reason)
 
     assert yahoo_share_bars("AAA", date(2024, 1, 1), date(2024, 1, 2), ticker) == []
 
@@ -39,4 +46,16 @@ def test_share_history_translates_yahoo_rate_limit():
     ticker.return_value.history.side_effect = YFRateLimitError()
 
     with pytest.raises(HistoryRateLimitError):
+        yahoo_share_bars("AAA", date(2024, 1, 1), date(2024, 1, 2), ticker)
+
+
+@pytest.mark.parametrize(
+    ("debug_info", "reason"),
+    [("(Yahoo status_code = 500)", None), ("", None), ("", "Internal Server Error")],
+)
+def test_a_yahoo_error_body_is_a_failure_not_an_empty_answer(debug_info, reason):
+    ticker = Mock()
+    ticker.return_value.history.side_effect = YFPricesMissingError("AAA.NS", debug_info, reason)
+
+    with pytest.raises(YFPricesMissingError):
         yahoo_share_bars("AAA", date(2024, 1, 1), date(2024, 1, 2), ticker)

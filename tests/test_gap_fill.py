@@ -48,8 +48,18 @@ def test_split_inside_a_gap_is_undone_for_the_days_before_it():
         (1906.45, 1000),
         (381.29, 5000),
     ]
-    assert result.bars[2].prev_close == 1906.45
+    assert result.bars[2].prev_close == 381.29  # restated on the ex-day
     assert result.covered
+
+
+def test_previous_close_is_restated_on_a_filled_ex_day():
+    yahoo = [row(n, 100.0) for n in range(3)]
+    stored = {day(0): (500.0, "nse"), day(2): (100.0, "nse")}
+
+    result = fill_missing(yahoo, [day(1)], stored, [(day(1), 0.2)])
+
+    # A 1 to 5 split on the filled day is not a fall from 500 to 100.
+    assert [(b.close, b.prev_close) for b in result.bars] == [(100, 100)]
 
 
 def test_every_later_factor_applies():
