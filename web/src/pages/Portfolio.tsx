@@ -300,7 +300,14 @@ function ImportHoldings({ accountsId, portfolio, disabled, error, save }: {
           className="btn btn-primary"
           type="button"
           disabled={disabled || loading}
-          onClick={() => void save("import", `Imported holdings for ${payload.account}.`, () => commitPortfolioImport(payload))}
+          onClick={async (event) => {
+            const form = event.currentTarget.parentElement?.querySelector("form");
+            if (await save("import", `Imported holdings for ${payload.account}.`, () => commitPortfolioImport(payload))) {
+              form?.reset();
+              setColumns(null);
+              clearPreview();
+            }
+          }}
         >
           Save import
         </button>
