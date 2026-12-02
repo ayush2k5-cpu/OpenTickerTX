@@ -4,7 +4,7 @@ import { PAGES } from "./registry";
 describe("page registry", () => {
   it("has the expected routes with unique paths", () => {
     const paths = PAGES.map((p) => p.path);
-    expect(paths).toEqual(["/", "/screener", "/watchlist", "/settings", "/stock/:symbol"]);
+    expect(paths).toEqual(["/", "/screener", "/watchlist", "/portfolio", "/settings", "/stock/:symbol"]);
     expect(new Set(paths).size).toBe(paths.length);
   });
 
@@ -13,6 +13,7 @@ describe("page registry", () => {
       "Market",
       "Screener",
       "Watchlist",
+      "Portfolio",
       "Settings",
     ]);
   });
