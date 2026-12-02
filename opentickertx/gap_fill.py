@@ -110,5 +110,11 @@ def fill_missing(
     filled = []
     for bar in accepted:
         at = bisect_left(days, bar.date)
-        filled.append(replace(bar, prev_close=closes[days[at - 1]] if at else None))
+        previous = None
+        if at:
+            # As NSE does on an ex-day: the previous close is restated for the split or bonus.
+            day = days[at - 1]
+            factor = prod(value for ex_date, value in factors if day < ex_date <= bar.date)
+            previous = round(closes[day] * factor, 2)
+        filled.append(replace(bar, prev_close=previous))
     return FillResult(filled, refusals, bool(compare))

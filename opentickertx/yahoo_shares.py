@@ -1,11 +1,15 @@
 """Yahoo share history in Yahoo's own units for the price gap check."""
 
 import math
+import re
 from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
 from opentickertx.source import Bar, HistoryRateLimitError
+
+# Yahoo's own words for a range it holds nothing for.
+NO_DATA = re.compile(r"no data found|data doesn't exist", re.IGNORECASE)
 
 
 def _default_ticker(symbol: str):
@@ -29,9 +33,12 @@ def yahoo_share_bars(
         )
     except YFRateLimitError as exc:
         raise HistoryRateLimitError(str(exc)) from exc
-    except YFPricesMissingError:
-        # An answer, not a failure: counting it would let such symbols stop every later fill.
-        return []
+    except YFPricesMissingError as exc:
+        # yfinance raises this for error bodies too. Only Yahoo saying it has no data is an
+        # answer; anything else must count towards stopping the fill.
+        if NO_DATA.search(exc.yahoo_reason or ""):
+            return []
+        raise
     bars = []
     for stamp, row in frame.iterrows():
         day = stamp.date()

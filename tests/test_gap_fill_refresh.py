@@ -93,7 +93,7 @@ def test_backfill_recovers_bond_only_days_across_split_and_recomputes_metrics(co
     assert con.execute(
         "SELECT date, close, prev_close, volume, turnover FROM daily_bars"
         " WHERE symbol = 'AAA' AND source = 'yahoo' ORDER BY date"
-    ).fetchall() == [(day(2), 200, 200, 100, 20000), (day(3), 100, 200, 200, 20000)]
+    ).fetchall() == [(day(2), 200, 200, 100, 20000), (day(3), 100, 100, 200, 20000)]
     assert coverage(con) == [("AAA", day(0), day(21))]
 
     assert refresher.run()
