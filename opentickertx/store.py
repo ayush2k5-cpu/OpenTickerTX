@@ -233,6 +233,19 @@ MIGRATIONS: list[str] = [
     UPDATE daily_bars SET source = 'yahoo'
     WHERE symbol = 'Nifty 50' AND date < DATE '2024-10-07';
     """,
+    """
+    CREATE SEQUENCE holdings_id;
+    CREATE TABLE holdings (
+        id INTEGER PRIMARY KEY DEFAULT nextval('holdings_id'),
+        account VARCHAR NOT NULL,
+        symbol VARCHAR NOT NULL,
+        quantity DOUBLE NOT NULL CHECK (quantity > 0),
+        average_price DOUBLE NOT NULL CHECK (average_price > 0),
+        source VARCHAR NOT NULL CHECK (source IN ('manual', 'import')),
+        entered_on DATE NOT NULL,
+        UNIQUE (account, symbol)
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
