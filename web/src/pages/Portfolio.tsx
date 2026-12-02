@@ -62,9 +62,11 @@ function Totals({ totals }: { totals: PortfolioData["totals"] }) {
           </Tile>
         ))}
       </div>
-      <p className="muted">
-        {totals.unpriced} {totals.unpriced === 1 ? "stock has" : "stocks have"} no price.
-      </p>
+      {totals.unpriced > 0 && (
+        <p className="muted">
+          {totals.unpriced} {totals.unpriced === 1 ? "stock has" : "stocks have"} no price and {totals.unpriced === 1 ? "is" : "are"} left out of the totals.
+        </p>
+      )}
     </section>
   );
 }

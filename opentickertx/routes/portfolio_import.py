@@ -1,5 +1,4 @@
 from datetime import date
-from threading import Lock
 
 import duckdb
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -14,9 +13,9 @@ from opentickertx.portfolio_import import (
     read_holdings,
 )
 from opentickertx.routes.deps import Con
+from opentickertx.routes.portfolio import write_lock
 
 router = APIRouter(prefix="/api/portfolio/import")
-write_lock = Lock()
 
 
 class Line(BaseModel):

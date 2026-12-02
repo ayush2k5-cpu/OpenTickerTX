@@ -141,7 +141,8 @@ def add_holding(con: Con, item: HoldingCreate) -> Response:
     with write_lock:
         if (
             con.execute(
-                "SELECT 1 FROM instruments WHERE symbol = ? AND NOT is_index", [symbol]
+                "SELECT 1 FROM instruments WHERE symbol = ? AND NOT coalesce(is_index, FALSE)",
+                [symbol],
             ).fetchone()
             is None
         ):
