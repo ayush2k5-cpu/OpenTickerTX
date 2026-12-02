@@ -36,9 +36,9 @@ def test_gap_fill_migration_preserves_stored_rows_and_marks_older_nifty_bars(tmp
     path = tmp_path / "before-gaps.duckdb"
     with duckdb.connect(str(path)) as db:
         db.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
-        for sql in MIGRATIONS[:-1]:
+        for sql in MIGRATIONS[:9]:  # schema 9, before the gap fill
             db.execute(sql)
-        db.execute("INSERT INTO schema_version VALUES (?)", [SCHEMA_VERSION - 1])
+        db.execute("INSERT INTO schema_version VALUES (?)", [9])
         db.execute(
             """
             INSERT INTO daily_bars (symbol, date, close) VALUES
