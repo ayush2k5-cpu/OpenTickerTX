@@ -665,7 +665,14 @@ class Refresher:
         write_scores(cur)
 
     def _sync_instruments(self, cur) -> None:
-        listed = self._source.list_instruments()
+        try:
+            listed = self._source.list_instruments()
+        except Exception as e:
+            # The list comes from the live feed, which can be empty while closing prices exist.
+            if not cur.execute("SELECT 1 FROM instruments WHERE NOT is_index LIMIT 1").fetchone():
+                raise
+            logger.warning("Keeping the stored stock list, could not fetch a new one: %s", e)
+            listed = []
         cur.execute("BEGIN")
         try:
             if listed:

@@ -9,7 +9,11 @@ router = APIRouter()
 
 @router.get("/api/health")
 def health(con: Con) -> dict:
-    as_of = con.execute("SELECT max(date) FROM daily_bars").fetchone()[0]
+    as_of = con.execute(
+        # Share prices only: index rows can arrive on a day when no share price did.
+        "SELECT max(date) FROM daily_bars ANTI JOIN"
+        " (SELECT symbol FROM instruments WHERE is_index) USING (symbol)"
+    ).fetchone()[0]
     return {
         "app_version": __version__,
         "schema_version": schema_version(con),

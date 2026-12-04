@@ -449,3 +449,18 @@ def test_status_reports_counts_while_running(con, spy):
     assert (s["done"], s["total"], s["remaining"], s["errors"], s["retried"]) == (40, 100, 60, 2, 3)
     assert s["failure_percent"] == 5.0
     assert "40 of 100 steps done, 2 failed (5.0%), 3 retried" in s["progress"]
+
+
+def test_update_runs_on_the_stored_list_when_the_list_fetch_fails(con, spy, monkeypatch):
+    refresher(con, spy).run()
+    con.execute("DELETE FROM daily_bars WHERE date = ?", [TODAY])
+
+    def unavailable():
+        raise RuntimeError("No allstocks data")
+
+    monkeypatch.setattr(spy, "list_instruments", unavailable)
+
+    assert refresher(con, spy).run()
+
+    assert [count(con, s) for s in ("AAA", "BBB", "CCC")] == [10, 10, 10]
+    assert con.execute("SELECT bool_and(active) FROM instruments").fetchone() == (True,)
