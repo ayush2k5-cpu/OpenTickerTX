@@ -9,13 +9,15 @@ import { ThemeToggle, Wordmark } from "./ui";
 type Health = { app_version: string; schema_version: number; data_as_of: string | null };
 
 const POLL_MS = 2000;
+// The app starts updates by itself, so an idle page still has to look now and then.
+const IDLE_POLL_MS = 60_000;
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [refresh, setRefresh] = useState<RefreshStatus | null>(null);
   const [showDataTerms, setShowDataTerms] = useState(false);
 
-  // Poll while a refresh runs so progress and the data-as-of badge keep moving.
+  // Poll, quickly while a refresh runs, so progress and the data-as-of badge keep moving.
   const running = refresh?.state === "running";
   useEffect(() => {
     let cancelled = false;
@@ -30,8 +32,7 @@ export default function App() {
         .catch(() => undefined);
     };
     load();
-    if (!running) return () => void (cancelled = true);
-    const timer = setInterval(load, POLL_MS);
+    const timer = setInterval(load, running ? POLL_MS : IDLE_POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);

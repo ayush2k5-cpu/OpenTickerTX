@@ -8,6 +8,7 @@ from opentickertx.api import create_app
 from opentickertx.fake_source import FakeMarketSource
 from opentickertx.mood import load_inputs
 from opentickertx.refresh import INDEX_NAMES, Refresher
+from opentickertx.source import Bar
 
 
 def weekdays(start: date, n: int) -> list[date]:
@@ -449,3 +450,72 @@ def test_status_reports_counts_while_running(con, spy):
     assert (s["done"], s["total"], s["remaining"], s["errors"], s["retried"]) == (40, 100, 60, 2, 3)
     assert s["failure_percent"] == 5.0
     assert "40 of 100 steps done, 2 failed (5.0%), 3 retried" in s["progress"]
+
+
+def test_update_runs_on_the_stored_list_when_the_list_fetch_fails(con, spy, monkeypatch):
+    refresher(con, spy).run()
+    con.execute("DELETE FROM daily_bars WHERE date = ?", [TODAY])
+
+    def unavailable():
+        raise RuntimeError("No allstocks data")
+
+    monkeypatch.setattr(spy, "list_instruments", unavailable)
+
+    assert refresher(con, spy).run()
+
+    assert [count(con, s) for s in ("AAA", "BBB", "CCC")] == [10, 10, 10]
+    assert con.execute("SELECT bool_and(active) FROM instruments").fetchone() == (True,)
+
+
+def newest_bar(symbol, close):
+    return Bar(symbol, TODAY, close, close, close, close, None, 100)
+
+
+def drop_newest_day(con, spy):
+    refresher(con, spy).run()
+    con.execute("DELETE FROM daily_bars WHERE date = ?", [TODAY])
+    spy.calls.clear()
+
+
+def stored_close(con, symbol):
+    return con.execute(
+        "SELECT arg_max(close, date) FROM daily_bars WHERE symbol = ?", [symbol]
+    ).fetchone()[0]
+
+
+def test_daily_file_replaces_the_bulk_quotes(con, spy):
+    drop_newest_day(con, spy)
+    price = stored_close(con, "AAA")
+    files = {TODAY: [newest_bar(s, price) for s in ("AAA", "BBB", "CCC")]}
+
+    assert refresher(con, spy, day_file=files.get).run()
+
+    assert [count(con, s) for s in ("AAA", "BBB", "CCC")] == [10, 10, 10]
+    assert "bulk" not in spy.calls
+
+
+def test_unreadable_daily_file_falls_back_to_bulk_quotes(con, spy):
+    drop_newest_day(con, spy)
+
+    def broken(day):
+        raise ConnectionError("blocked")
+
+    assert refresher(con, spy, day_file=broken).run()
+
+    assert "bulk" in spy.calls
+    assert count(con, "AAA") == 10
+
+
+def test_without_corporate_actions_only_a_large_move_is_held_back(con, spy, monkeypatch):
+    drop_newest_day(con, spy)
+    price = stored_close(con, "AAA")
+    files = {TODAY: [newest_bar("AAA", price * 1.1), newest_bar("BBB", price * 0.5)]}
+
+    def down(*args):
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(spy, "fetch_corporate_actions", down)
+
+    assert refresher(con, spy, day_file=files.get).run()
+
+    assert (count(con, "AAA"), count(con, "BBB")) == (10, 9)

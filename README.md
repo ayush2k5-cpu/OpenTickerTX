@@ -110,7 +110,9 @@ To test over longer horizons, you can download up to 5 years of historical price
 
 ## Daily Scheduling
 
-You can keep your local data fresh automatically by running `opentickertx update` every weekday evening after market close (around 18:30 IST / 13:00 UTC).
+While the app is running it updates prices by itself: when you start it, and after that whenever the closing prices of a newer trading day should be out (from 18:00 IST). If the source has nothing yet, it tries again an hour later. Closing prices come from NSE's daily price file. If NSE's split and bonus service is down, prices are still saved, except for a stock that moved more than 25% in a day.
+
+Scheduling is optional. It only saves you the wait at startup. To schedule it, run `opentickertx update` every weekday evening after market close (around 18:30 IST / 13:00 UTC), while the app is closed.
 
 ### Windows Task Scheduler
 
