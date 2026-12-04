@@ -39,6 +39,12 @@ FUND_CHECK_GIVE_UP = 20
 GAP_FILL_GIVE_UP = 20
 ABORT_MIN_STEPS = 50
 ABORT_FAILURE_RATIO = 0.10
+# How far back daily files are read; an older gap is filled stock by stock from history.
+DAY_FILE_LIMIT = 10
+# This many failed action lookups in a row means the service is down: stop asking this run.
+ACTIONS_GIVE_UP = 20
+# With splits and bonuses unknown, a bigger one-day move could be one of them.
+UNCHECKED_MOVE = 0.25
 logger = logging.getLogger(__name__)
 INDEX_NAMES = [
     "Nifty 50",
@@ -74,7 +80,9 @@ class Refresher:
         fund_check: Callable[[str], bool | None] | None = None,
         share_history: Callable[[str, date, date], list[Bar]] | None = None,
         shuffle: Callable[[list], None] = random.shuffle,
+        day_file: Callable[[date], list[Bar] | None] | None = None,
     ):
+        self._day_file = day_file
         self._fund_check = fund_check
         self._share_history = share_history
         self._shuffle = shuffle
@@ -447,7 +455,32 @@ class Refresher:
                 last[b.symbol] = max(b.date, last.get(b.symbol, date.min))
             rows += len(fresh)
 
-        def equity(symbol: str, latest: Bar | None = None) -> Item:
+        newest_close = dict(
+            cur.execute(
+                "SELECT symbol, arg_max(close, date) FROM daily_bars WHERE close IS NOT NULL"
+                " GROUP BY symbol"
+            ).fetchall()
+        )
+        filed_from, filed = self._read_day_files(cur, today)
+        action_failures = 0
+        unchecked: list[str] = []
+        held: list[str] = []
+
+        def corporate_actions(symbol: str, start: date) -> list[CorporateAction] | None:
+            """None when they cannot be had now; a later run fetches the same window again."""
+            nonlocal action_failures
+            if action_failures >= ACTIONS_GIVE_UP:
+                return None
+            try:
+                actions = self._source.fetch_corporate_actions(symbol, start, today)
+            except Exception as e:
+                logger.debug("No corporate actions for %s: %s", symbol, e)
+                action_failures += 1
+                return None
+            action_failures = 0
+            return actions
+
+        def equity(symbol: str, latest: Bar | None = None, days: list[Bar] | None = None) -> Item:
             previous = last.get(symbol)
             action_start = action_starts.get(symbol, floor)
 
@@ -455,7 +488,10 @@ class Refresher:
                 if previous is None:
                     bars = self._source.fetch_bars(symbol, floor, today)
                     if not bars:
-                        return [], None
+                        return None
+                    return bars, self._source.fetch_corporate_actions(symbol, action_start, today)
+                elif days is not None:
+                    bars = days
                 elif latest is None or latest.date <= previous:
                     bars = []
                 elif weekdays_between(previous, latest.date) > 0:
@@ -465,16 +501,28 @@ class Refresher:
                         raise RuntimeError(f"no history returned for gap {start} to {latest.date}")
                 else:
                     bars = [latest]
-                return bars, self._source.fetch_corporate_actions(symbol, action_start, today)
+                return bars, corporate_actions(symbol, action_start)
 
             def apply(result):
-                bars, actions = result
-                if actions is None:
+                if result is None:
                     cur.execute(
                         "UPDATE instruments SET history_checked = TRUE WHERE symbol = ?", [symbol]
                     )
-                else:
+                    return
+                bars, actions = result
+                if actions is not None:
                     write(bars, (symbol, action_start, actions))
+                    return
+                unchecked.append(symbol)
+                close = newest_close.get(symbol)
+                for bar in sorted(bars, key=lambda b: b.date):
+                    if bar.date <= previous:
+                        continue
+                    if close and abs(bar.close / close - 1) > UNCHECKED_MOVE:
+                        held.append(symbol)
+                        return
+                    close = bar.close
+                write(bars)
 
             return symbol, fetch, apply
 
@@ -489,7 +537,18 @@ class Refresher:
             return f"{chunk[0]}..", lambda: self._source.fetch_latest_bars(chunk), apply
 
         items: list[Item] = [equity(s) for s in equities if s not in last]
-        have = [s for s in equities if s in last]
+        have = []
+        for symbol in equities:
+            if symbol not in last:
+                continue
+            # A stock that stopped before the files begin takes the stock-by-stock route.
+            if filed and last[symbol] >= filed_from:
+                days = [
+                    bars[symbol] for day, bars in filed if day > last[symbol] and symbol in bars
+                ]
+                items.append(equity(symbol, days=days))
+            else:
+                have.append(symbol)
         items += [bulk(have[i : i + BULK_SIZE]) for i in range(0, len(have), BULK_SIZE)]
         for name in INDEX_NAMES:
             start = last[name] + timedelta(days=1) if name in last else floor
@@ -497,7 +556,41 @@ class Refresher:
                 items.append(index_history(name, start))
 
         errors = self._run_items(items)
+        if unchecked:
+            line = (
+                f"Splits and bonuses could not be checked for {len(unchecked)} stocks."
+                f" Prices held back after a large move: {', '.join(held) or 'none'}"
+            )
+            logger.warning(line)
+            print(line, flush=True)
         return rows, errors
+
+    def _read_day_files(self, cur, today: date) -> tuple[date, list[tuple[date, dict]]]:
+        """The newest stored share day, and the daily files after it, oldest first.
+
+        An empty list sends the update the stock-by-stock way.
+        """
+        (newest,) = cur.execute(
+            "SELECT max(date) FROM daily_bars ANTI JOIN"
+            " (SELECT symbol FROM instruments WHERE is_index) USING (symbol)"
+        ).fetchone()
+        if self._day_file is None or newest is None:
+            return today, []
+        if (today - newest).days > DAY_FILE_LIMIT:
+            return today, []
+        found = []
+        for n in range(1, (today - newest).days + 1):
+            day = newest + timedelta(days=n)
+            if day.weekday() >= 5:
+                continue
+            try:
+                bars = self._day_file(day)
+            except Exception as e:
+                logger.warning("Could not read the daily price file for %s: %s", day, e)
+                return today, []
+            if bars:
+                found.append((day, {bar.symbol: bar for bar in bars}))
+        return newest, found
 
     def _download_history(self, cur, years: int) -> tuple[int, list[str]]:
         floor = max(SOURCE_FLOOR, self._today() - timedelta(days=365 * years))

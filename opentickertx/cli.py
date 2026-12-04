@@ -12,6 +12,7 @@ import uvicorn
 
 from opentickertx.api import create_app
 from opentickertx.auto_update import AutoUpdater
+from opentickertx.bhavcopy import fetch_day
 from opentickertx.config import Config, InvalidConfigError, load_config
 from opentickertx.fundamentals import FundamentalsRefresher
 from opentickertx.nse_source import NseMcpSource
@@ -79,6 +80,7 @@ def make_refresher(config: Config, con) -> Refresher:
         config.workers,
         fund_check=yahoo_is_fund,
         share_history=yahoo_share_bars,
+        day_file=fetch_day,
     )
 
 

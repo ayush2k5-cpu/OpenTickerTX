@@ -17,6 +17,12 @@
 - Breadth: `get_market_breadth(date)` (advances, declines, unchanged, A/D ratio, total volume). NSE also has its own `get_market_mood` (VIX, index and stock breadth). Our Mood Index stays our own model, but these feed it
 - Gainers, losers, most active per date: `get_top_movers` and `get_top_by_volume`, max 50 each
 - Live server: `cm_get_equity_stocks(limit<=500, symbolFilter prefix)` for all equity quotes (LTP, OHLC, 52-week range, 30-day change, timestamp), `cm_get_stock_quote(symbol)`, `cm_get_live_indices(group)`, `cm_get_index_quote(name)`, `cm_get_allstocks_status` (EQUITY 3,145, SME 590). Live index names differ from EOD names ("NIFTY 50" vs "Nifty 50")
+## Daily closing file (added 2026-12-04, not part of MCP)
+- `nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_<yyyymmdd>_F_0000.csv.zip`: every security for one day, about 200 KB. 404 on holidays and until published. On 2026-12-02 its open, close and volume matched the stored MCP rows for all 2,954 stocks compared
+- The daily update reads these first and uses `get_bulk_quote` only when they cannot be had
+- When `get_corporate_actions` fails, prices are still saved, except for a stock that moved more than 25% in a day
+- Terms: this is a download from the NSE website, whose general Terms of Use bar systematic automated collection. Owner's decision (2026-12-04) to use it for personal local use
+
 ## Gaps (not in either server)
 - **Instrument list:** no list-all tool. Build it by walking `cm_get_equity_stocks` with one-letter prefixes (and two letters where a prefix returns 500)
 - **Company names:** no tool returns them (lookup and search return symbols only). Needs another source, for example NSE's equity list CSV, terms to check

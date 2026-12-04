@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from opentickertx import __version__
+from opentickertx.bhavcopy import fetch_day
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.quotes import DelayedQuotes, utc_now
 from opentickertx.refresh import Refresher
@@ -107,6 +108,7 @@ def create_app(
         NseMcpSource(older_index=yahoo_index_bars),
         fund_check=yahoo_is_fund,
         share_history=yahoo_share_bars,
+        day_file=fetch_day,
     )
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
     for router in ROUTERS:

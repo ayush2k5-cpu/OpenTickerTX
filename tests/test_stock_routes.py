@@ -151,7 +151,8 @@ def test_refreshed_split_keeps_bars_continuous_and_lists_actions(client, con, mo
             raise ConnectionError("corporate actions unavailable")
 
         patch.setattr(source, "fetch_corporate_actions", fail_actions)
-        assert not refresh.run()
+        # The price halves with the split unknown, so that day is held back.
+        assert refresh.run()
         bars = client.get("/api/stocks/AAA/bars").json()["bars"]
         assert bars[-1]["date"] == "2026-11-19"
 
