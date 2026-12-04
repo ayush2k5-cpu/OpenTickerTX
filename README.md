@@ -2,7 +2,7 @@
 
 A free, open-source stock screener for Indian markets (NSE) that runs locally on your machine. Beginner friendly, youth-oriented, privacy-preserving, with no accounts, no subscription, and no hosted servers.
 
-It screens on price, volume, technical and fundamental filters, with stock charts, a six-pillar scorecard, red flags, peer compare, simple revenue and EPS trend estimates, a watchlist and a market overview. Fundamentals cover the Nifty 500.
+It screens on price, volume, technical and fundamental filters, with stock charts, a six-pillar scorecard, red flags, peer compare, simple revenue and EPS trend estimates, a watchlist, a portfolio and a market overview. Fundamentals cover the Nifty 500.
 
 OpenTickerTX shows scores and signals only. It never gives investment advice or price targets.
 
@@ -151,6 +151,19 @@ schtasks /create /tn "OpenTickerTX_WeeklyFundamentals" /tr "\"%USERPROFILE%\.ven
 
 ---
 
+## Portfolio
+
+The Portfolio page shows what your holdings are worth at the latest stored closing price: invested amount, value, gain, today's change, and each stock's share and score. Holdings stay in your local data file. No broker account is linked.
+
+- **Add by hand:** account name, NSE symbol, quantity and average price.
+- **Import a file:** `.csv` or `.xlsx`, up to 2 MB. Zerodha Console holdings exports are detected; for other files you choose the symbol, quantity and average price columns. A preview shows what changes before you save, and saving replaces all holdings in that account.
+- **Limits:** only NSE shares and ETFs the app already stores. Anything else, including mutual funds and BSE-only stocks, is listed as not imported. There is no history chart, sold-stock profit or dividend tracking.
+- **Split or bonus:** when one happens after you entered a holding, the page flags it and changes your numbers only when you apply it.
+
+> **Upgrading from an earlier version:** run `pip install -e .` again (the importer needs `openpyxl`). Back up your data file first: after the new version opens it, older versions cannot.
+
+---
+
 ## Data Storage, Backup, and Reset
 
 OpenTickerTX stores all application data in a single local DuckDB database file outside the repository so you never commit market data by accident.
@@ -159,7 +172,7 @@ OpenTickerTX stores all application data in a single local DuckDB database file 
 - **Database file:** `~/.opentickertx/opentickertx.duckdb`
 
 ### Backup
-To back up your saved screens, watchlists, and cached market history, copy the `opentickertx.duckdb` file when the application is not running:
+To back up your saved screens, watchlists, holdings, and cached market history, copy the `opentickertx.duckdb` file when the application is not running:
 ```bash
 cp ~/.opentickertx/opentickertx.duckdb ~/.opentickertx/opentickertx.duckdb.bak
 ```
