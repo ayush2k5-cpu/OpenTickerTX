@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router";
-import { formatAsOf, refreshNotice, type RefreshStatus } from "./format";
+import { formatAsOf, priceActionNotice, refreshNotice, type RefreshStatus } from "./format";
 import { PAGES } from "./pages/registry";
 import { RefreshContext } from "./refresh";
 import StockSearch from "./StockSearch";
@@ -39,7 +39,7 @@ export default function App() {
     };
   }, [running]);
 
-  const notice = refreshNotice(refresh);
+  const notices = { refresh: refreshNotice(refresh), priceActions: priceActionNotice(refresh) };
   const marketRevision = [health?.data_as_of, refresh?.last_success, refresh?.last_error].join("|");
 
   return (
@@ -59,11 +59,11 @@ export default function App() {
           <ThemeToggle />
         </div>
       </header>
-      {notice && (
-        <div className={`notice notice-${notice.tone}`} role="status">
+      {Object.entries(notices).map(([key, notice]) => notice && (
+        <div key={key} className={`notice notice-${notice.tone}`} role="status">
           {notice.text}
         </div>
-      )}
+      ))}
       <main className="content">
         <RefreshContext.Provider value={{ status: refresh, report: setRefresh }}>
           <Routes>

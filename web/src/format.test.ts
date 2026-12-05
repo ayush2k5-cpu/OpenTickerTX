@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishingText, formatAsOf, refreshNotice, type RefreshStatus } from "./format";
+import { finishingText, formatAsOf, priceActionNotice, refreshNotice, type RefreshStatus } from "./format";
 
 describe("formatAsOf", () => {
   it("says so when the database is empty", () => {
@@ -11,18 +11,19 @@ describe("formatAsOf", () => {
   });
 });
 
-describe("refreshNotice", () => {
-  const idle: RefreshStatus = {
-    state: "idle",
-    kind: null,
-    done: 0,
-    remaining: 0,
-    errors: 0,
-    last_success: null,
-    last_error: null,
-    history_start: null,
-  };
+const idle: RefreshStatus = {
+  state: "idle",
+  kind: null,
+  done: 0,
+  remaining: 0,
+  errors: 0,
+  last_success: null,
+  last_error: null,
+  history_start: null,
+  price_action_check: null,
+};
 
+describe("refreshNotice", () => {
   it("shows nothing when idle and healthy", () => {
     expect(refreshNotice(idle)).toBeNull();
     expect(refreshNotice(null)).toBeNull();
@@ -56,5 +57,22 @@ describe("refreshNotice", () => {
     expect(n?.tone).toBe("error");
     expect(n?.text).toContain("old or missing");
     expect(n?.text).toContain("1 of 9 steps failed");
+  });
+});
+
+describe("priceActionNotice", () => {
+  it("shows nothing when there is no recorded warning", () => {
+    expect(priceActionNotice(null)).toBeNull();
+    expect(priceActionNotice(idle)).toBeNull();
+  });
+
+  it.each([
+    [3, 0, "3 stocks", ""],
+    [3, 2, "3 stocks", " Prices for 2 stocks were held back after a large move."],
+    [1, 1, "1 stock", " Prices for 1 stock were held back after a large move."],
+  ])("formats %i unchecked and %i held", (unchecked, held, stocks, heldBack) => {
+    expect(priceActionNotice({ ...idle, price_action_check: { unchecked, held } })?.text).toBe(
+      `Splits and bonuses could not be checked for ${stocks}, so some price moves may be wrong. The next update tries again.${heldBack}`,
+    );
   });
 });

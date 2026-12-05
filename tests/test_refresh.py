@@ -506,7 +506,8 @@ def test_unreadable_daily_file_falls_back_to_bulk_quotes(con, spy):
     assert count(con, "AAA") == 10
 
 
-def test_without_corporate_actions_only_a_large_move_is_held_back(con, spy, monkeypatch):
+@pytest.fixture
+def unchecked_update(con, spy, monkeypatch):
     drop_newest_day(con, spy)
     price = stored_close(con, "AAA")
     files = {TODAY: [newest_bar("AAA", price * 1.1), newest_bar("BBB", price * 0.5)]}
@@ -514,8 +515,34 @@ def test_without_corporate_actions_only_a_large_move_is_held_back(con, spy, monk
     def down(*args):
         raise ConnectionError("down")
 
-    monkeypatch.setattr(spy, "fetch_corporate_actions", down)
+    r = refresher(con, spy, day_file=files.get)
+    with monkeypatch.context() as patch:
+        patch.setattr(spy, "fetch_corporate_actions", down)
+        assert r.run()
+    return r
 
-    assert refresher(con, spy, day_file=files.get).run()
 
+def test_without_corporate_actions_only_a_large_move_is_held_back(con, spy, unchecked_update):
     assert (count(con, "AAA"), count(con, "BBB")) == (10, 9)
+    expected = {"unchecked": 3, "held": 1}
+    assert unchecked_update.status()["price_action_check"] == expected
+
+    restarted = refresher(con, spy)
+    assert restarted.status()["price_action_check"] == expected
+    assert restarted.run()
+    assert restarted.status()["price_action_check"] is None
+
+
+def test_update_stopped_early_keeps_unchecked_counts(con, spy, unchecked_update, monkeypatch):
+    def down(*args):
+        raise ConnectionError("down")
+
+    expected = unchecked_update.status()["price_action_check"]
+    monkeypatch.setattr(spy, "fetch_latest_bars", down)
+    monkeypatch.setattr("opentickertx.refresh.ABORT_MIN_STEPS", 1)
+    monkeypatch.setattr("opentickertx.refresh.ABORT_FAILURE_RATIO", 0)
+
+    r = refresher(con, spy)
+    assert not r.run()
+    assert "stopped early" in r.status()["last_error"]
+    assert r.status()["price_action_check"] == expected
