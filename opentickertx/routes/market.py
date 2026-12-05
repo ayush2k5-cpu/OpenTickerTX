@@ -6,6 +6,7 @@ from opentickertx.metrics import pct_change
 from opentickertx.mood import mood_block
 from opentickertx.refresh import INDEX_NAMES
 from opentickertx.routes.deps import Con
+from opentickertx.store import latest_share_date
 
 router = APIRouter(prefix="/api/market")
 
@@ -49,7 +50,7 @@ def market_overview(con: Con) -> dict:
     # Keep all blocks on one stored snapshot while a refresh commits new bars and metrics.
     with con:
         con.begin()
-        as_of = con.execute("SELECT max(date) FROM daily_bars").fetchone()[0]
+        as_of = latest_share_date(con)
         indices = _indices(con, as_of)
         mood = mood_block(con, as_of)
         rows = con.execute(

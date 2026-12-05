@@ -255,6 +255,13 @@ class NewerSchemaError(RuntimeError):
     pass
 
 
+def latest_share_date(con: duckdb.DuckDBPyConnection) -> date | None:
+    return con.execute(
+        "SELECT max(date) FROM daily_bars ANTI JOIN"
+        " (SELECT symbol FROM instruments WHERE is_index) USING (symbol)"
+    ).fetchone()[0]
+
+
 def schema_version(con: duckdb.DuckDBPyConnection) -> int:
     row = con.execute("SELECT max(version) FROM schema_version").fetchone()
     return row[0] or 0
