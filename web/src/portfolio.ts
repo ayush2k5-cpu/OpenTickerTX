@@ -1,3 +1,5 @@
+import type { FundRow, ImportFund } from "./funds";
+
 export type HoldingAmounts = {
   quantity: number;
   average_price: number;
@@ -41,9 +43,11 @@ export type PortfolioData = {
     day_change: number | null;
     day_change_pct: number | null;
     unpriced: number;
+    funds_without_day_change: number;
   };
   accounts: string[];
   rows: PortfolioRow[];
+  funds: FundRow[];
 };
 
 export type ColumnMapping = {
@@ -59,6 +63,8 @@ export type ImportPreview = {
   as_of: string | null;
   lines: (ImportLine & { change: "added" | "changed" | "same" })[];
   removed: string[];
+  funds: ImportFund[] | null;
+  removed_funds: string[];
   not_imported: { label: string; reason: string }[];
 };
 
@@ -66,6 +72,8 @@ export type ImportCommit = {
   account: string;
   as_of: string | null;
   lines: ImportLine[];
+  // A list, even empty, replaces the account's funds; left out keeps them.
+  funds?: (HoldingAmounts & { isin: string })[];
 };
 
 export function holdingAmounts(quantity: string, averagePrice: string): HoldingAmounts | null {
@@ -87,17 +95,20 @@ export function importFileError(file: Pick<File, "name" | "size">): string | nul
 }
 
 export function importCommit(account: string, preview: ImportPreview): ImportCommit | null {
-  if (preview.needs_mapping || !preview.lines.length) return null;
+  if (preview.needs_mapping || (!preview.lines.length && !preview.funds?.length)) return null;
   return {
     account,
     as_of: preview.as_of,
     lines: preview.lines.map(({ symbol, quantity, average_price }) => ({
       symbol, quantity, average_price,
     })),
+    funds: preview.funds?.map(({ isin, quantity, average_price }) => ({
+      isin, quantity, average_price,
+    })),
   };
 }
 
-async function request(path: string, fallback: string, options?: RequestInit) {
+export async function request(path: string, fallback: string, options?: RequestInit) {
   let response: Response;
   try {
     response = await fetch(`/api/portfolio${path}`, options);

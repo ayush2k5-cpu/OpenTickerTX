@@ -10,10 +10,12 @@ from tomllib import TOMLDecodeError
 
 import uvicorn
 
+from opentickertx.amfi import Amfi
 from opentickertx.api import create_app
 from opentickertx.auto_update import AutoUpdater
 from opentickertx.bhavcopy import fetch_day
 from opentickertx.config import Config, InvalidConfigError, load_config
+from opentickertx.fund_navs import FundNavUpdater, refresh_held
 from opentickertx.fundamentals import FundamentalsRefresher
 from opentickertx.news import start_hourly as start_hourly_news
 from opentickertx.nse_source import NseMcpSource
@@ -132,6 +134,7 @@ def start(port: int, open_browser: bool) -> None:
         refresher.start_background()
     AutoUpdater(con, refresher).start()
     start_hourly_news(con)
+    FundNavUpdater(con, app.state.amfi).start()
     url = f"http://{HOST}:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
@@ -148,11 +151,21 @@ def update_fundamentals() -> None:
     print("Fundamentals update finished.")
 
 
+def update_fund_navs(con) -> None:
+    """Held funds' NAVs; a failure keeps the old NAVs and never fails the price update."""
+    try:
+        refresh_held(con, Amfi())
+    except Exception as e:
+        print(f"Could not update fund NAVs ({e}). Old NAVs were kept.")
+
+
 def update() -> None:
     config = load_cli_config()
     con = open_cli_store(config.db_path)
     refresher = make_refresher(config, con)
-    if not refresher.run():
+    prices_ok = refresher.run()
+    update_fund_navs(con)
+    if not prices_ok:
         error = refresher.status()["last_error"]
         sys.exit(f"Update failed: {error}\nYour existing data was kept.")
     load_universes(con, config.data_dir)

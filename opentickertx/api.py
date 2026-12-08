@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from opentickertx import __version__
+from opentickertx.amfi import Amfi
 from opentickertx.bhavcopy import fetch_day
 from opentickertx.nse_source import NseMcpSource
 from opentickertx.quotes import DelayedQuotes, utc_now
@@ -52,6 +53,7 @@ def create_app(
     refresher: Refresher | None = None,
     *,
     quote_clock: Callable[[], datetime] = utc_now,
+    amfi: Amfi | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -111,6 +113,7 @@ def create_app(
         day_file=fetch_day,
     )
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
+    app.state.amfi = amfi or Amfi()
     for router in ROUTERS:
         app.include_router(router)
 

@@ -25,9 +25,9 @@ import {
 import { Change, State, Tile } from "../ui";
 import "./portfolio.css";
 
-type Action = "add" | "import" | "delete-all" | number;
-type Save = (action: Action, message: string, change: () => Promise<void>) => Promise<boolean>;
-type Feedback = { action: Action; message: string };
+type Action = "add" | "add-fund" | "import" | "delete-all" | number | `fund-${number}`;
+export type Save = (action: Action, message: string, change: () => Promise<void>) => Promise<boolean>;
+export type Feedback = { action: Action; message: string };
 
 const money = (value: number | null) => value == null ? "—" : rupee(value);
 
@@ -66,7 +66,12 @@ function Totals({ totals }: { totals: PortfolioData["totals"] }) {
       </div>
       {totals.unpriced > 0 && (
         <p className="muted">
-          {totals.unpriced} {totals.unpriced === 1 ? "stock has" : "stocks have"} no price and {totals.unpriced === 1 ? "is" : "are"} left out of the totals.
+          {totals.unpriced} {totals.unpriced === 1 ? "holding has" : "holdings have"} no price and {totals.unpriced === 1 ? "is" : "are"} left out of the totals.
+        </p>
+      )}
+      {totals.funds_without_day_change > 0 && (
+        <p className="muted">
+          {totals.funds_without_day_change} {totals.funds_without_day_change === 1 ? "fund has" : "funds have"} no day change yet and count as no change today.
         </p>
       )}
     </section>
@@ -181,13 +186,43 @@ function Preview({ preview, account }: { preview: ImportPreview; account: string
             </tbody>
           </table>
         </div>
-      ) : (
+      ) : !preview.funds?.length && (
         <State kind="empty">There are no holdings to import.</State>
       )}
       {preview.removed.length > 0 && (
         <section>
           <h4>Removed from {account}</h4>
           <ul>{preview.removed.map((symbol) => <li key={symbol}>{symbol}</li>)}</ul>
+        </section>
+      )}
+      {preview.funds && preview.funds.length > 0 && (
+        <div className="table-wrap" role="region" aria-label="Fund import preview" tabIndex={0}>
+          <table className="data-table" aria-label="Mutual funds in the file">
+            <thead>
+              <tr>
+                <th scope="col">Fund</th>
+                <th scope="col">Units</th>
+                <th scope="col">Average NAV</th>
+                <th scope="col">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {preview.funds.map((fund) => (
+                <tr key={fund.isin}>
+                  <th scope="row">{fund.name}</th>
+                  <td>{plain(fund.quantity)}</td>
+                  <td>{rupee(fund.average_price)}</td>
+                  <td>{changeLabels[fund.change]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {preview.removed_funds.length > 0 && (
+        <section>
+          <h4>Funds removed from {account}</h4>
+          <ul>{preview.removed_funds.map((name) => <li key={name}>{name}</li>)}</ul>
         </section>
       )}
       {preview.not_imported.length > 0 && (
@@ -513,7 +548,7 @@ export default function Portfolio() {
           <section className="portfolio-section">
             <div className="portfolio-actions">
               <h2>Holdings</h2>
-              {portfolio.rows.length > 0 && (
+              {(portfolio.rows.length > 0 || portfolio.funds.length > 0) && (
                 <button className="btn" type="button" disabled={saving} onClick={clearAll}>Delete all</button>
               )}
             </div>
@@ -528,7 +563,13 @@ export default function Portfolio() {
               </ul>
             )}
           </section>
-          <FundTable />
+          <FundTable
+            funds={portfolio.funds}
+            accountsId={accountsId}
+            disabled={saving}
+            feedback={feedback}
+            save={save}
+          />
           <datalist id={accountsId}>
             {portfolio.accounts.map((account) => <option key={account} value={account} />)}
           </datalist>
