@@ -63,12 +63,12 @@ def prune_navs(con: duckdb.DuckDBPyConnection) -> None:
 
 def refresh_held(con: duckdb.DuckDBPyConnection, amfi: Amfi) -> bool:
     """Save today's NAV of every held fund. False, with no request, when none is held."""
-    held = held_isins(con)
-    if not held:
+    if not held_isins(con):
         return False
     schemes = amfi.schemes()
     with nav_lock:
-        store_navs(con, schemes, held)
+        # Read again: a holding can be deleted while the file downloads.
+        store_navs(con, schemes, held_isins(con))
     return True
 
 
