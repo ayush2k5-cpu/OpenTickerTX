@@ -481,10 +481,10 @@ def test_a_token_ends_at_six_in_the_morning_india_time(client, kite, con, seed, 
     assert kite.calls == []
 
 
-def test_token_ends_at_the_next_six_am():
+def test_token_ends_at_six_am_on_the_next_day():
     assert token_ends_at(START) == datetime(2026, 12, 9, 6, 0, tzinfo=IST)
     early = datetime(2026, 12, 8, 3, 0, tzinfo=IST)
-    assert token_ends_at(early) == datetime(2026, 12, 8, 6, 0, tzinfo=IST)
+    assert token_ends_at(early) == datetime(2026, 12, 9, 6, 0, tzinfo=IST)
 
 
 def test_a_token_kite_refuses_counts_as_expired_and_is_dropped(client, kite, con, seed, tmp_path):

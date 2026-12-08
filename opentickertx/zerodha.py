@@ -174,10 +174,12 @@ def parse_funds(rows: object) -> list[LiveFund]:
 
 
 def token_ends_at(obtained: datetime) -> datetime:
-    """Kite ends every access token at 6 AM India time."""
-    local = obtained.astimezone(IST)
-    end = local.replace(hour=TOKEN_ENDS_AT_HOUR, minute=0, second=0, microsecond=0)
-    return end if local < end else end + timedelta(days=1)
+    """Kite ends an access token at 6 AM India time on the next day.
+
+    Should Kite refuse it sooner, the refusal drops the token.
+    """
+    next_day = obtained.astimezone(IST) + timedelta(days=1)
+    return next_day.replace(hour=TOKEN_ENDS_AT_HOUR, minute=0, second=0, microsecond=0)
 
 
 class Zerodha:
