@@ -60,6 +60,36 @@ def test_gap_fill_migration_preserves_stored_rows_and_marks_older_nifty_bars(tmp
         assert db.execute("SELECT * FROM gap_fill_coverage").fetchall() == []
 
 
+def test_feature_tables_migration_keeps_holdings_and_adds_empty_tables(tmp_path):
+    path = tmp_path / "before-features.duckdb"
+    with duckdb.connect(str(path)) as db:
+        db.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
+        for sql in MIGRATIONS[:11]:  # schema 11, before funds, news and events
+            db.execute(sql)
+        db.execute("INSERT INTO schema_version VALUES (11)")
+        db.execute(
+            "INSERT INTO holdings (account, symbol, quantity, average_price, source, entered_on)"
+            " VALUES ('Z', 'AAA', 2, 10, 'manual', '2026-12-01')"
+        )
+
+    with open_store(path) as db:
+        assert schema_version(db) == SCHEMA_VERSION
+        assert db.execute("SELECT symbol, quantity FROM holdings").fetchall() == [("AAA", 2.0)]
+        for table in (
+            "fund_holdings",
+            "fund_navs",
+            "news_items",
+            "news_fetches",
+            "upcoming_events",
+        ):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+        db.execute(
+            "INSERT INTO fund_holdings (account, isin, quantity, average_price, source, entered_on)"
+            " VALUES ('Z', 'INF000000001', 1, 1, 'import', '2026-12-01')"
+        )
+        assert db.execute("SELECT id FROM fund_holdings").fetchall() == [(1,)]
+
+
 def test_newer_schema_is_refused(tmp_path):
     db_path = tmp_path / "newer.duckdb"
     newer_version = SCHEMA_VERSION + 1

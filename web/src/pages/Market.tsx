@@ -7,6 +7,7 @@ import CountUp from "../vendor/react-bits/CountUp";
 import LogoLoop, { type LogoItem } from "../vendor/react-bits/LogoLoop";
 import SplitFlapText from "../vendor/react-bits/SplitFlapText";
 import { Change, State, Tile } from "../ui";
+import SectorHeatmap from "./SectorHeatmap";
 import "./market.css";
 
 type IndexCard = {
@@ -272,6 +273,7 @@ export default function Market() {
           <Ranking title="Most traded" rows={data.most_active_by_volume} field="volume" label="Shares traded" />
           <Ranking title="Biggest turnover" rows={data.most_active_by_turnover} field="turnover" label="Turnover" />
         </div>
+        <SectorHeatmap />
       </>}
     </div>
   );

@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { percent, percentChange, rupee } from "../numbers";
 import { QuoteLabel } from "../QuoteLabel";
 import { Change, State, Tile } from "../ui";
+import UpcomingEvents from "./UpcomingEvents";
+import WatchlistNews from "./WatchlistNews";
 import {
   loadWatchlist,
   removeFromWatchlist,
@@ -216,6 +218,8 @@ export default function Watchlist() {
           </div>
         </>
       )}
+      <UpcomingEvents />
+      <WatchlistNews />
     </section>
   );
 }

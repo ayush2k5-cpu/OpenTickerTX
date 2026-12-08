@@ -246,6 +246,52 @@ MIGRATIONS: list[str] = [
         UNIQUE (account, symbol)
     );
     """,
+    """
+    CREATE SEQUENCE fund_holdings_id;
+    CREATE TABLE fund_holdings (
+        id INTEGER PRIMARY KEY DEFAULT nextval('fund_holdings_id'),
+        account VARCHAR NOT NULL,
+        isin VARCHAR NOT NULL,
+        quantity DOUBLE NOT NULL CHECK (quantity > 0),
+        average_price DOUBLE NOT NULL CHECK (average_price > 0),
+        source VARCHAR NOT NULL CHECK (source IN ('manual', 'import')),
+        entered_on DATE NOT NULL,
+        UNIQUE (account, isin)
+    );
+    CREATE TABLE fund_navs (
+        isin VARCHAR PRIMARY KEY,
+        name VARCHAR NOT NULL,
+        nav DOUBLE NOT NULL,
+        nav_date DATE NOT NULL,
+        previous_nav DOUBLE,
+        previous_date DATE
+    );
+    """,
+    """
+    CREATE TABLE news_items (
+        symbol VARCHAR NOT NULL,
+        kind VARCHAR NOT NULL CHECK (kind IN ('filing', 'news')),
+        headline VARCHAR NOT NULL,
+        publisher VARCHAR NOT NULL,
+        link VARCHAR NOT NULL,
+        published_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (symbol, link)
+    );
+    CREATE TABLE news_fetches (
+        scope VARCHAR PRIMARY KEY,
+        fetched_at TIMESTAMP NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE upcoming_events (
+        symbol VARCHAR NOT NULL,
+        kind VARCHAR NOT NULL CHECK (kind IN ('dividend', 'bonus', 'split', 'other')),
+        ex_date DATE NOT NULL,
+        purpose VARCHAR NOT NULL,
+        fetched_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (symbol, ex_date, purpose)
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

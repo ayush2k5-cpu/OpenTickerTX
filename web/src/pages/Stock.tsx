@@ -17,6 +17,7 @@ import {
   type Scorecard,
 } from "../scorecard";
 import StockChart, { type Bar } from "./StockChart";
+import StockNews from "./StockNews";
 import StockPeers from "./StockPeers";
 
 const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
@@ -452,6 +453,7 @@ function StockDetails({ symbol }: { symbol: string }) {
       {detail?.scorecard && <ScorecardBlock card={detail.scorecard} flags={detail.red_flags} />}
       {detail && <FundamentalsBlock fundamentals={detail.fundamentals ?? null} />}
       {detail && <StockPeers symbol={detail.symbol} />}
+      {detail && <StockNews symbol={detail.symbol} />}
       {detail?.forecast && <ForecastBlock forecast={detail.forecast} />}
       {error && !stock && <State kind="error">{error}</State>}
       {stock && (

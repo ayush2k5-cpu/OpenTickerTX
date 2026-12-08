@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { formatDay } from "../format";
+import FundTable from "./FundTable";
+import ZerodhaConnect from "./ZerodhaConnect";
 import { percent, percentChange, plain, rupee, rupeeChange } from "../numbers";
 import {
   addHolding,
@@ -494,6 +496,7 @@ export default function Portfolio() {
           </div>
         )}
       </header>
+      <ZerodhaConnect />
       {loadError && (
         <div>
           <State kind="error">{loadError}</State>
@@ -525,6 +528,7 @@ export default function Portfolio() {
               </ul>
             )}
           </section>
+          <FundTable />
           <datalist id={accountsId}>
             {portfolio.accounts.map((account) => <option key={account} value={account} />)}
           </datalist>
