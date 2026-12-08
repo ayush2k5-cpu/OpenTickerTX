@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
 
+from opentickertx.fund_navs import fund_rows, nav_lock
 from opentickertx.metrics import pct_change
 from opentickertx.routes.deps import Con
 
@@ -115,10 +116,25 @@ def get_portfolio(con: Con) -> dict:
             }
         )
 
-    for row in rows:
+    funds = []
+    funds_without_day_change = 0
+    for fund, previous_value in fund_rows(con, date.today()):
+        accounts.update(line["account"] for line in fund["lines"])
+        if fund["value"] is None:
+            unpriced += 1
+        else:
+            invested_total += fund["invested"]
+            value_total += fund["value"]
+            # A fund with one NAV seen counts as no change today.
+            previous_total += fund["value"] if previous_value is None else previous_value
+            funds_without_day_change += previous_value is None
+        funds.append(fund)
+
+    for row in [*rows, *funds]:
         value = row["value"]
         row["share_pct"] = 100 * value / value_total if value is not None and value_total else None
-    rows.sort(key=lambda row: (row["value"] is None, -(row["value"] or 0)))
+    for items in (rows, funds):
+        items.sort(key=lambda row: (row["value"] is None, -(row["value"] or 0)))
 
     return {
         "totals": {
@@ -129,9 +145,11 @@ def get_portfolio(con: Con) -> dict:
             "day_change": value_total - previous_total if day_change_known else None,
             "day_change_pct": pct_change(value_total, previous_total) if day_change_known else None,
             "unpriced": unpriced,
+            "funds_without_day_change": funds_without_day_change,
         },
         "accounts": sorted(accounts),
         "rows": rows,
+        "funds": funds,
     }
 
 
@@ -211,6 +229,13 @@ def delete_holding(con: Con, holding_id: int) -> Response:
 
 @router.delete("", status_code=204)
 def delete_portfolio(con: Con) -> Response:
-    with write_lock:
-        con.execute("DELETE FROM holdings")
+    with write_lock, nav_lock:
+        con.execute("BEGIN")
+        try:
+            for table in ("holdings", "fund_holdings", "fund_navs"):
+                con.execute(f"DELETE FROM {table}")
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
     return Response(status_code=204)

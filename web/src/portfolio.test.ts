@@ -22,6 +22,8 @@ const preview: ImportPreview = {
   as_of: "2026-12-02",
   lines: [{ symbol: "INFY", quantity: 15, average_price: 1450, change: "added" }],
   removed: ["TCS"],
+  funds: null,
+  removed_funds: [],
   not_imported: [{ label: "ABC-X", reason: "Unknown symbol" }],
 };
 
@@ -103,8 +105,9 @@ describe("portfolio import", () => {
 describe("portfolio client", () => {
   it("loads the portfolio with a cancellation signal", async () => {
     const data = {
-      totals: { invested: 0, value: 0, gain: 0, gain_pct: 0, day_change: 0, day_change_pct: 0, unpriced: 0 },
+      totals: { invested: 0, value: 0, gain: 0, gain_pct: 0, day_change: 0, day_change_pct: 0, unpriced: 0, funds_without_day_change: 0 },
       rows: [],
+      funds: [],
       accounts: [],
     };
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(data));
