@@ -139,6 +139,7 @@ def test_edit_and_delete_holdings(client, seed, con):
         "accounts": [],
         "rows": [],
         "funds": [],
+        "zerodha": "off",
         "totals": {
             "invested": 0,
             "value": 0,

@@ -27,8 +27,10 @@ from opentickertx.yahoo_funds import yahoo_is_fund
 from opentickertx.yahoo_index import yahoo_index_bars
 from opentickertx.yahoo_shares import yahoo_share_bars
 from opentickertx.yfinance_source import YFinanceSource
+from opentickertx.zerodha import Zerodha
 
 HOST = "127.0.0.1"
+ZERODHA_FILE = "zerodha.json"
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
@@ -113,7 +115,7 @@ def start(port: int, open_browser: bool) -> None:
     con = open_cli_store(config.db_path)
     dist = ensure_ui_built()
     refresher = make_refresher(config, con)
-    app = create_app(con, dist, refresher)
+    app = create_app(con, dist, refresher, zerodha=Zerodha(config.data_dir / ZERODHA_FILE))
 
     def load_startup_universes() -> None:
         with app.state.universe_lock, con.cursor() as cur:

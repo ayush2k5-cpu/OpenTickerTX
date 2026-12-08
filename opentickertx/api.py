@@ -22,6 +22,7 @@ from opentickertx.routes import ROUTERS
 from opentickertx.yahoo_funds import yahoo_is_fund
 from opentickertx.yahoo_index import yahoo_index_bars
 from opentickertx.yahoo_shares import yahoo_share_bars
+from opentickertx.zerodha import Zerodha, hide_callback_from_access_log
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
@@ -54,6 +55,7 @@ def create_app(
     *,
     quote_clock: Callable[[], datetime] = utc_now,
     amfi: Amfi | None = None,
+    zerodha: Zerodha | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -114,6 +116,9 @@ def create_app(
     )
     app.state.quotes = DelayedQuotes(app.state.refresher.source, quote_clock)
     app.state.amfi = amfi or Amfi()
+    # With no file given the key stays in memory only.
+    app.state.zerodha = zerodha or Zerodha()
+    hide_callback_from_access_log()
     for router in ROUTERS:
         app.include_router(router)
 

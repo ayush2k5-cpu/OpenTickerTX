@@ -9,7 +9,9 @@ export type ImportLine = HoldingAmounts & { symbol: string };
 export type NewHolding = ImportLine & { account: string };
 
 export type HoldingLine = HoldingAmounts & {
+  // Live broker lines have no id and cannot be changed.
   id: number;
+  live?: boolean;
   account: string;
   source: "manual" | "import";
   entered_on: string;
@@ -34,7 +36,10 @@ export type PortfolioRow = HoldingAmounts & {
   lines: HoldingLine[];
 };
 
+export type ZerodhaState = "no_key" | "off" | "live" | "expired" | "unavailable";
+
 export type PortfolioData = {
+  zerodha: ZerodhaState;
   totals: {
     invested: number | null;
     value: number | null;

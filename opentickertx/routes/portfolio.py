@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from opentickertx.fund_navs import fund_rows, nav_lock
 from opentickertx.metrics import pct_change
-from opentickertx.routes.deps import Con
+from opentickertx.routes.deps import Con, ZerodhaDep
+from opentickertx.zerodha import LIVE_ACCOUNT, LiveShare
 
 router = APIRouter(prefix="/api/portfolio")
 write_lock = Lock()
@@ -32,8 +33,46 @@ class HoldingCreate(HoldingAmounts):
     symbol: str
 
 
+def live_share_rows(con, shares: list[LiveShare], today: date) -> list[tuple]:
+    """Kite's shares as holdings rows: stored stocks matched by ISIN, priced with stored closes."""
+    stored = {}
+    if shares:
+        found = con.execute(
+            """
+            SELECT i.isin, i.symbol, i.name, m.last_close, m.day_change_pct, s.overall
+            FROM instruments i
+            LEFT JOIN metrics_latest m USING (symbol)
+            LEFT JOIN scores_latest s USING (symbol)
+            WHERE i.isin IN (SELECT unnest(?)) AND NOT coalesce(i.is_index, FALSE)
+            ORDER BY i.symbol DESC
+            """,
+            [[share.isin for share in shares]],
+        ).fetchall()
+        stored = {row[0]: row[1:] for row in found}
+    rows = []
+    for share in shares:
+        if share.isin in stored:
+            symbol, name, price, change_pct, score = stored[share.isin]
+        else:
+            symbol, name, price, change_pct, score = (
+                share.symbol,
+                share.symbol,
+                share.last_price,
+                share.day_change_pct,
+                None,
+            )
+        rows.append(
+            (symbol, name, price, change_pct, score)
+            + (None, LIVE_ACCOUNT, share.quantity, share.average_price, "live", today, None)
+        )
+    return rows
+
+
 @router.get("")
-def get_portfolio(con: Con) -> dict:
+def get_portfolio(con: Con, zerodha: ZerodhaDep) -> dict:
+    today = date.today()
+    zerodha_state, live = zerodha.live()
+    # Live holdings replace the saved Zerodha account on screen only; saved rows stay as they are.
     holdings = con.execute(
         f"""
         SELECT h.symbol, i.name, m.last_close, m.day_change_pct, s.overall,
@@ -43,10 +82,13 @@ def get_portfolio(con: Con) -> dict:
         LEFT JOIN instruments i USING (symbol)
         LEFT JOIN metrics_latest m USING (symbol)
         LEFT JOIN scores_latest s USING (symbol)
-        ORDER BY h.symbol, h.account
+        {"WHERE lower(h.account) <> 'zerodha'" if live is not None else ""}
         """,
-        [date.today()],
+        [today],
     ).fetchall()
+    if live is not None:
+        holdings += live_share_rows(con, live.shares, today)
+    holdings.sort(key=itemgetter(0, 6))
 
     accounts = set()
     rows = []
@@ -63,7 +105,8 @@ def get_portfolio(con: Con) -> dict:
             line_id, account, qty, avg, source, entered, factor = holding[5:]
             quantity += qty
             invested += qty * avg
-            accounts.add(account)
+            if source != "live":
+                accounts.add(account)
             adjustment = None
             if factor is not None:
                 adjustment = {
@@ -81,6 +124,7 @@ def get_portfolio(con: Con) -> dict:
                     "entered_on": entered,
                     "adjustment": adjustment,
                 }
+                | ({"live": True} if source == "live" else {})
             )
 
         value = gain = gain_pct = day_change = None
@@ -118,8 +162,8 @@ def get_portfolio(con: Con) -> dict:
 
     funds = []
     funds_without_day_change = 0
-    for fund, previous_value in fund_rows(con, date.today()):
-        accounts.update(line["account"] for line in fund["lines"])
+    for fund, previous_value in fund_rows(con, today, live.funds if live is not None else None):
+        accounts.update(line["account"] for line in fund["lines"] if "live" not in line)
         if fund["value"] is None:
             unpriced += 1
         else:
@@ -150,6 +194,7 @@ def get_portfolio(con: Con) -> dict:
         "accounts": sorted(accounts),
         "rows": rows,
         "funds": funds,
+        "zerodha": zerodha_state,
     }
 
 

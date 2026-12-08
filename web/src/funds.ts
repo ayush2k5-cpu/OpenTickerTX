@@ -3,7 +3,9 @@ import { request, type HoldingAmounts } from "./portfolio";
 export const MIN_SEARCH = 3;
 
 export type FundLine = HoldingAmounts & {
+  // Live broker lines have no id and cannot be changed.
   id: number;
+  live?: boolean;
   account: string;
   source: "manual" | "import";
   entered_on: string;

@@ -75,9 +75,9 @@ function FundAccountLine({ line, fund, disabled, error, save }: {
           <dl className="portfolio-facts">
             <div><dt>Units</dt><dd>{plain(line.quantity)}</dd></div>
             <div><dt>Average NAV</dt><dd>{rupee(line.average_price)}</dd></div>
-            <div><dt>Entered on</dt><dd>{formatDay(line.entered_on)}</dd></div>
+            <div><dt>{line.live ? "Read on" : "Entered on"}</dt><dd>{formatDay(line.entered_on)}</dd></div>
           </dl>
-          <div className="portfolio-actions">
+          {!line.live && <div className="portfolio-actions">
             <button className="btn" type="button" disabled={disabled} onClick={() => setEditing(true)}>Edit</button>
             <button
               className="btn"
@@ -87,7 +87,7 @@ function FundAccountLine({ line, fund, disabled, error, save }: {
             >
               Delete
             </button>
-          </div>
+          </div>}
         </>
       )}
       {(validation || error) && <State kind="error">{validation || error}</State>}
@@ -128,7 +128,7 @@ function Fund({ fund, disabled, feedback, save }: Omit<Props, "funds" | "account
         <ul className="portfolio-accounts">
           {fund.lines.map((line) => (
             <FundAccountLine
-              key={line.id}
+              key={line.live ? line.account : line.id}
               line={line}
               fund={fund}
               disabled={disabled}

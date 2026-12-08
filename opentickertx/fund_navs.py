@@ -12,6 +12,7 @@ import duckdb
 from opentickertx.amfi import Amfi, Scheme
 from opentickertx.metrics import pct_change
 from opentickertx.source import IST
+from opentickertx.zerodha import LIVE_ACCOUNT, LiveFund
 
 REFRESH_AFTER = timedelta(hours=6)
 RETRY_AFTER = timedelta(hours=1)
@@ -115,20 +116,35 @@ class FundNavUpdater:
         threading.Thread(target=loop, daemon=True).start()
 
 
-def fund_rows(con: duckdb.DuckDBPyConnection, today: date) -> list[tuple[dict, float | None]]:
-    """Each held fund, without share_pct, with its value at the previous NAV (None if unknown)."""
+def fund_rows(
+    con: duckdb.DuckDBPyConnection, today: date, live: list[LiveFund] | None = None
+) -> list[tuple[dict, float | None]]:
+    """Each held fund, without share_pct, with its value at the previous NAV (None if unknown).
+
+    A live list stands in for the saved Zerodha account on screen only. Its lines carry
+    Kite's NAV and date and no previous NAV.
+    """
     holdings = con.execute(
-        """
+        f"""
         SELECT h.isin, coalesce(n.name, h.isin), n.nav, n.nav_date, n.previous_nav,
             h.id, h.account, h.quantity, h.average_price, h.source, h.entered_on
         FROM fund_holdings h LEFT JOIN fund_navs n USING (isin)
-        ORDER BY h.isin, h.account
+        {"WHERE lower(h.account) <> 'zerodha'" if live is not None else ""}
         """
     ).fetchall()
+    for fund in live or []:
+        holdings.append(
+            (fund.isin, fund.name, fund.nav, fund.nav_date, None)
+            + (None, LIVE_ACCOUNT, fund.quantity, fund.average_price, "live", today)
+        )
+    holdings.sort(key=itemgetter(0, 6))
     result = []
-    for (isin, name, nav, nav_date, previous_nav), group in groupby(
-        holdings, key=itemgetter(0, 1, 2, 3, 4)
-    ):
+    for isin, group in groupby(holdings, key=itemgetter(0)):
+        group = list(group)
+        # Kite's NAV and date win for a fund it holds.
+        _, name, nav, nav_date, previous_nav = next((h for h in group if h[9] == "live"), group[0])[
+            :5
+        ]
         lines = []
         quantity = invested = 0.0
         for holding in group:
@@ -144,6 +160,7 @@ def fund_rows(con: duckdb.DuckDBPyConnection, today: date) -> list[tuple[dict, f
                     "source": source,
                     "entered_on": entered,
                 }
+                | ({"live": True} if source == "live" else {})
             )
         value = gain = gain_pct = day_change = previous_value = None
         if nav is not None:

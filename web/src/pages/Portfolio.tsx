@@ -25,7 +25,7 @@ import {
 import { Change, State, Tile } from "../ui";
 import "./portfolio.css";
 
-type Action = "add" | "add-fund" | "import" | "delete-all" | number | `fund-${number}`;
+type Action = "add" | "add-fund" | "import" | "delete-all" | "zerodha" | number | `fund-${number}`;
 export type Save = (action: Action, message: string, change: () => Promise<void>) => Promise<boolean>;
 export type Feedback = { action: Action; message: string };
 
@@ -395,9 +395,9 @@ function AccountLine({ line, symbol, disabled, error, save }: {
           <Facts items={[
             ["Quantity", plain(line.quantity)],
             ["Average price", rupee(line.average_price)],
-            ["Entered on", formatDay(line.entered_on)],
+            [line.live ? "Read on" : "Entered on", formatDay(line.entered_on)],
           ]} />
-          <div className="portfolio-actions">
+          {!line.live && <div className="portfolio-actions">
             <button className="btn" type="button" disabled={disabled} onClick={() => setEditing(true)}>Edit</button>
             <button
               className="btn"
@@ -407,7 +407,7 @@ function AccountLine({ line, symbol, disabled, error, save }: {
             >
               Delete
             </button>
-          </div>
+          </div>}
         </>
       )}
       {adjustment && (
@@ -458,7 +458,7 @@ function Holding({ row, disabled, feedback, save }: {
         <ul className="portfolio-accounts">
           {row.lines.map((line) => (
             <AccountLine
-              key={line.id}
+              key={line.live ? line.account : line.id}
               line={line}
               symbol={row.symbol}
               disabled={disabled}
@@ -531,7 +531,8 @@ export default function Portfolio() {
           </div>
         )}
       </header>
-      <ZerodhaConnect />
+      {portfolio && <ZerodhaConnect state={portfolio.zerodha} disabled={saving} save={save} />}
+      {feedback?.action === "zerodha" && <State kind="error">{feedback.message}</State>}
       {loadError && (
         <div>
           <State kind="error">{loadError}</State>
