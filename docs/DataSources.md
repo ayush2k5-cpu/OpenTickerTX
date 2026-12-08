@@ -1,6 +1,6 @@
 # Data Sources
 
-Every outside data source the app reads, what it gives, and what its terms say. Checked 2026-11-21; yfinance added 2026-11-28, and its index use on 2026-12-01.
+Data sources, how OpenTickerTX uses them, and the project's local-use policy.
 
 ## NSE MCP (prices, corporate actions, index history)
 
@@ -67,3 +67,32 @@ Personal, local use only, the same stance as the NSE data: each user fetches int
 Automatic downloads are off by default. The Market page asks once, and you can change your choice in Settings anytime. Turning downloads on in the app fetches the files immediately. With downloads on, `start` fetches the files if no members are stored and `update` fetches them each time. The CLI option `opentickertx --fetch-universes on` or `opentickertx --fetch-universes off` saves the choice and exits.
 
 To use local files, leave automatic downloads off and place any of `ind_nifty50list.csv`, `ind_nifty100list.csv`, or `ind_nifty500list.csv` in your OpenTickerTX data folder (default `~/.opentickertx/`). Keep the original filenames. `start` and `update` read the files that are present and keep stored members for missing files. Keep your downloads and market data out of the repository.
+
+### Sector heatmap
+
+The heatmap combines stored daily price changes with sector labels loaded from the constituent files. It includes active stocks with a usable daily percentage change and a sector label for the latest stored share session. Each counted stock contributes equally to its sector's average. The heatmap uses the local database.
+
+## AMFI (mutual fund NAVs)
+
+Portfolio uses AMFI's [daily NAV file](https://portal.amfiindia.com/spages/NAVAll.txt) for personal use. Manual search and supported Zerodha workbook imports identify schemes by ISIN. The catalogue is cached in memory for six hours. The database keeps NAVs and dates only for held funds, plus the previous NAV and date when available.
+
+With a saved fund holding, the running app checks for NAV updates at most every six hours after a successful fetch. A regular `opentickertx update` also checks held funds. Failed downloads keep stored NAVs. Without held funds, a search, addition or supported fund import can still request the catalogue. Keep AMFI data on your own machine.
+
+## NSE RSS (filings and upcoming events)
+
+- The [company announcements feed](https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml) supplies linked filings for stock pages and the Watchlist. The app matches announcements by symbol where possible, then by company name.
+- The [corporate actions feed](https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml) supplies announced ex-dates and purposes, including dividends, bonuses and splits. The app matches by stored company name and shows current and upcoming ex-dates on the Watchlist for watched stocks and saved share holdings. Price adjustments use separate historical corporate action data from NSE MCP.
+
+The app checks both shared feeds hourly while running and on demand when the cache is stale. Their coverage is limited to announcements the app has seen. NSE's general terms restrict systematic automated collection. The project uses these feeds for personal, local reading, under the same policy as the daily price file. See [NSE MCP notes](NseMcpNotes.md#terms).
+
+## Google News RSS (headlines)
+
+The app sends a search for the stored company name to [Google News RSS](https://news.google.com/rss/search) using the India English edition and a 30-day lookback. Searches run on demand and use an hour-long cache per stock. Google News requires a stored company name. The app stores headline, publisher, date and link metadata locally for up to 30 days and filters headlines that mention price targets or price predictions. Article text and images stay with the original publishers.
+
+Google News RSS is provided for rendering Google News results in a personal feed reader. OpenTickerTX uses it as a personal, local reader.
+
+## Zerodha Kite Connect (live holdings)
+
+The optional read-only connection uses the user's own Kite Connect app key and secret. It exchanges a login token and reads equity and mutual fund holdings. The key, secret and session token are stored locally in `zerodha.json` in the app's data folder. The session ends at 6:00 AM IST the day after login.
+
+Live holdings are cached in memory for up to five minutes. Shares use stored closes when available and Kite's last price otherwise. Live mutual funds use Kite's last price and date. The app keeps broker holdings out of the saved portfolio, filings and upcoming events. See [Zerodha linking](OpenTickerTxZerodhaSpec.md).
