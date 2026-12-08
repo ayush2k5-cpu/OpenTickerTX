@@ -1,0 +1,30 @@
+.news-block {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--c-text);
+}
+
+.news-list li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.news-meta {
+  color: var(--c-text-muted);
+  font-size: 0.875rem;
+}
+
+.news-note {
+  margin: 0;
+  color: var(--c-text-muted);
+  font-size: 0.875rem;
+}
