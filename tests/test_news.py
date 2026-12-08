@@ -190,7 +190,8 @@ def test_feed_safety_limits(monkeypatch):
 
     for dtd in (
         b'<!DOCTYPE rss [<!ENTITY a "b">]><rss><channel></channel></rss>',
-        b"<!doctype rss><rss></rss>",
+        b"<!DOCTYPE rss><rss></rss>",
+        '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE rss><rss></rss>'.encode("utf-16"),
     ):
         with pytest.raises(news.FeedError):
             news.parse_feed(dtd)

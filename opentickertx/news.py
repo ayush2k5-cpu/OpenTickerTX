@@ -11,6 +11,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote_plus, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 import duckdb
 
@@ -64,13 +65,19 @@ def fetch_feed(url: str, opener=None) -> bytes:
     return data
 
 
+def _refuse_dtd(*_args) -> None:
+    raise FeedError("Feed declares a DTD")
+
+
 def parse_feed(data: bytes) -> list[ElementTree.Element]:
     """The feed's items. A feed that declares a DTD is refused."""
-    if re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.IGNORECASE):
-        raise FeedError("Feed declares a DTD")
     try:
+        # Ask the XML parser itself: a byte search misses a DTD written in UTF-16.
+        checker = expat.ParserCreate()
+        checker.StartDoctypeDeclHandler = _refuse_dtd
+        checker.Parse(data, True)
         root = ElementTree.fromstring(data)
-    except ElementTree.ParseError as e:
+    except (ElementTree.ParseError, expat.ExpatError, ValueError, LookupError) as e:
         raise FeedError(f"Feed is not valid XML: {e}") from e
     return root.findall(".//item")[:MAX_ITEMS]
 
