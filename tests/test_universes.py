@@ -278,6 +278,7 @@ def test_cli_setting_and_manual_csv(tmp_path, monkeypatch, fetch_calls, web_dist
         app.state.con.close()
 
     monkeypatch.setattr(cli.uvicorn, "run", serve)
+    monkeypatch.setattr(cli, "start_hourly_news", lambda con: None)
     cli.main(["start", "--no-browser"])
     assert fetch_calls == []
     assert config_path.read_text(encoding="utf-8") == "backfill_years = 1\n"

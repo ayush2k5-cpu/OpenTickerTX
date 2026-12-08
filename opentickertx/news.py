@@ -311,7 +311,10 @@ def start_hourly(con: duckdb.DuckDBPyConnection) -> None:
     def loop() -> None:
         pause = threading.Event()
         while True:
-            read_nse_if_stale(cur)
+            try:
+                read_nse_if_stale(cur)
+            except Exception as e:
+                logger.warning("Hourly NSE feed read failed: %s", e)
             pause.wait(HOURLY_SECONDS)
 
     threading.Thread(target=loop, daemon=True).start()
