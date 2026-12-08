@@ -273,7 +273,7 @@ export default function Market() {
           <Ranking title="Most traded" rows={data.most_active_by_volume} field="volume" label="Shares traded" />
           <Ranking title="Biggest turnover" rows={data.most_active_by_turnover} field="turnover" label="Turnover" />
         </div>
-        <SectorHeatmap />
+        <SectorHeatmap key={data.as_of} asOf={data.as_of} />
       </>}
     </div>
   );
