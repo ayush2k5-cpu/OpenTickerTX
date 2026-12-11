@@ -26,11 +26,17 @@ from opentickertx.mood import write_mood
 from opentickertx.nse_source import McpSessions
 from opentickertx.scores import write_scores
 from opentickertx.source import Bar, CorporateAction, HistoryRateLimitError, MarketSource
-from opentickertx.store import insert_bars, read_bars, replace_corporate_actions
+from opentickertx.store import (
+    insert_bars,
+    read_bars,
+    replace_corporate_actions,
+    replace_corporate_actions_bulk,
+)
 
 SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
 BULK_SIZE = 50
+WRITE_BATCH = 100  # stocks saved per transaction; an interrupted update loses at most one batch
 ATTEMPTS = 3
 BACKOFF_SECONDS = 1.0
 PROGRESS_SECONDS = 30
@@ -454,28 +460,44 @@ class Refresher:
             ).fetchall()
         ]
         rows = 0
+        pending_bars: list[Bar] = []
+        pending_snapshots: list[tuple[str, date, list[CorporateAction]]] = []
+        pending_stocks = [0]
 
         def write(
             bars: list[Bar],
             snapshot: tuple[str, date, list[CorporateAction]] | None = None,
         ) -> None:
-            nonlocal rows
             fresh = [b for b in bars if b.date > last.get(b.symbol, date.min)]
             if not fresh and snapshot is None:
                 return
+            pending_bars.extend(fresh)
+            if snapshot is not None:
+                pending_snapshots.append(snapshot)
+            pending_stocks[0] += 1
+            if pending_stocks[0] >= WRITE_BATCH:
+                flush()
+
+        def flush() -> None:
+            """Save the collected stocks in one transaction; a failure drops only this batch."""
+            nonlocal rows
+            batch, snapshots = pending_bars[:], pending_snapshots[:]
+            pending_bars.clear()
+            pending_snapshots.clear()
+            pending_stocks[0] = 0
+            if not batch and not snapshots:
+                return
             cur.execute("BEGIN")
             try:
-                if snapshot is not None:
-                    symbol, action_start, actions = snapshot
-                    replace_corporate_actions(cur, symbol, action_start, today, actions)
-                insert_bars(cur, fresh)
+                replace_corporate_actions_bulk(cur, snapshots, today)
+                insert_bars(cur, batch)
                 cur.execute("COMMIT")
             except Exception:
                 cur.execute("ROLLBACK")
                 raise
-            for b in fresh:
+            for b in batch:
                 last[b.symbol] = max(b.date, last.get(b.symbol, date.min))
-            rows += len(fresh)
+            rows += len(batch)
 
         newest_close = dict(
             cur.execute(
@@ -578,6 +600,7 @@ class Refresher:
                 items.append(index_history(name, start))
 
         errors = self._run_items(items)
+        flush()
         if unchecked:
             line = (
                 f"Splits and bonuses could not be checked for {len(unchecked)} stocks."
