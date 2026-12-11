@@ -10,7 +10,7 @@ import {
   type FundRow,
   type SearchState,
 } from "../funds";
-import { percent, plain, rupee, rupeeChange } from "../numbers";
+import { percent, rupee, rupeeChange, units } from "../numbers";
 import { holdingAccount, holdingAmounts } from "../portfolio";
 import { Change, State } from "../ui";
 import type { Feedback, Save } from "./Portfolio";
@@ -73,7 +73,7 @@ function FundAccountLine({ line, fund, disabled, error, save }: {
       ) : (
         <>
           <dl className="portfolio-facts">
-            <div><dt>Units</dt><dd>{plain(line.quantity)}</dd></div>
+            <div><dt>Units</dt><dd>{units(line.quantity)}</dd></div>
             <div><dt>Average NAV</dt><dd>{rupee(line.average_price)}</dd></div>
             <div><dt>{line.live ? "Read on" : "Entered on"}</dt><dd>{formatDay(line.entered_on)}</dd></div>
           </dl>
@@ -97,7 +97,7 @@ function FundAccountLine({ line, fund, disabled, error, save }: {
 
 function Fund({ fund, disabled, feedback, save }: Omit<Props, "funds" | "accountsId"> & { fund: FundRow }) {
   const facts: [string, ReactNode][] = [
-    ["Units", plain(fund.quantity)],
+    ["Units", units(fund.quantity)],
     ["Average NAV", rupee(fund.average_price)],
     ["Value", money(fund.value)],
     ["Gain", <Change value={fund.gain} format={rupeeChange} />],

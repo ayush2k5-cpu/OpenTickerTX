@@ -100,8 +100,11 @@ p { text-wrap: pretty; }
   max-width: 76rem;
   margin: 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
+
+.settings-page code { overflow-wrap: anywhere; }
 
 .universe-settings {
   display: grid;
