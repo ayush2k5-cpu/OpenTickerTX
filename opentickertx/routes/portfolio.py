@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from opentickertx.fund_navs import fund_rows, nav_lock
 from opentickertx.metrics import pct_change
+from opentickertx.portfolio_insights import build_insights
 from opentickertx.routes.deps import Con, ZerodhaDep
 from opentickertx.zerodha import LIVE_ACCOUNT, LiveShare
 
@@ -194,6 +195,7 @@ def get_portfolio(con: Con, zerodha: ZerodhaDep) -> dict:
         "accounts": sorted(accounts),
         "rows": rows,
         "funds": funds,
+        "insights": build_insights(con, rows, funds, value_total),
         "zerodha": zerodha_state,
     }
 

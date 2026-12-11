@@ -53,6 +53,12 @@ export type PortfolioData = {
   accounts: string[];
   rows: PortfolioRow[];
   funds: FundRow[];
+  insights: {
+    sector_split: { sector: string; share_pct: number }[];
+    concentration_notices: string[];
+    weighted_score: number | null;
+    score_coverage_pct: number | null;
+  };
 };
 
 export type ColumnMapping = {

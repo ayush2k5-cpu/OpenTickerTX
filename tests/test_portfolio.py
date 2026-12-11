@@ -139,6 +139,12 @@ def test_edit_and_delete_holdings(client, seed, con):
         "accounts": [],
         "rows": [],
         "funds": [],
+        "insights": {
+            "sector_split": [],
+            "concentration_notices": [],
+            "weighted_score": None,
+            "score_coverage_pct": None,
+        },
         "zerodha": "no_key",
         "totals": {
             "invested": 0,

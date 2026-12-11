@@ -1,0 +1,60 @@
+.portfolio-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.portfolio-insights-summary {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.portfolio-insights-card {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+}
+
+.portfolio-insights-split {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portfolio-insights-split li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--type-sm);
+}
+
+.portfolio-insights-track {
+  grid-column: 1 / -1;
+  height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-2);
+}
+
+.portfolio-insights-track div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-accent);
+}
+
+.portfolio-insights-score {
+  font-size: var(--type-xl);
+  font-variant-numeric: tabular-nums;
+}
+
+.portfolio-insights-notices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
