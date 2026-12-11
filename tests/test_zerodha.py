@@ -764,3 +764,42 @@ def test_a_new_token_saved_during_the_logout_is_kept(tmp_path, kite, clock, acti
     thread.join(5)
     assert zerodha.state() == "live"
     assert json.loads((tmp_path / "zerodha.json").read_text())["access_token"] == "newaccesstoken"
+
+
+class NthCall(Gate):
+    """Holds only the n-th call of the chosen method open."""
+
+    def __init__(self, kite, method, n):
+        super().__init__(kite, method)
+        self.n, self.seen = n, 0
+
+    def __call__(self, method, url, headers, form):
+        if method == self.method:
+            self.seen += 1
+            if self.seen == self.n:
+                self.reached.set()
+                assert self.release.wait(5)
+        return self.kite(method, url, headers, form)
+
+
+def test_the_retry_after_a_credential_change_does_not_hold_the_lock(tmp_path, kite, clock):
+    zerodha, first = gated(tmp_path, kite, clock, "GET")
+    thread = in_thread(zerodha.live)
+    assert first.reached.wait(5)
+    kite.exchange = (200, {"status": "success", "data": {"access_token": "newaccesstoken"}})
+    zerodha.exchange(CODE)
+    retry = NthCall(kite, "GET", 2)
+    zerodha._http = retry
+    first.release.set()
+    assert retry.reached.wait(5)
+
+    answers = []
+    asker = in_thread(lambda: answers.append(zerodha.state()))
+    asker.join(2)
+    stalled = asker.is_alive()
+
+    retry.release.set()
+    thread.join(5)
+    asker.join(5)
+    assert not stalled
+    assert answers == ["live"]

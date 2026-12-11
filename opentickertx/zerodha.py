@@ -370,33 +370,34 @@ class Zerodha:
 
     def live(self) -> tuple[str, Live | None]:
         """(live, holdings) while linked; otherwise no_key, off, expired or unavailable, None."""
-        with self._lock:
-            state = self.state()
-            if state != "live":
-                return state, None
-            if self._live is not None and self._clock() - self._live[0] < LIVE_SECONDS:
-                return "live", self._live[1]
-            before = dict(self._saved)
-        try:
-            shares = self._kite("GET", "/portfolio/holdings", True, saved=before)
-            funds = self._kite("GET", "/mf/holdings", True, saved=before)
-        except TokenRefused:
+        while True:
+            with self._lock:
+                state = self.state()
+                if state != "live":
+                    return state, None
+                if self._live is not None and self._clock() - self._live[0] < LIVE_SECONDS:
+                    return "live", self._live[1]
+                before = dict(self._saved)
+            try:
+                shares = self._kite("GET", "/portfolio/holdings", True, saved=before)
+                funds = self._kite("GET", "/mf/holdings", True, saved=before)
+            except TokenRefused:
+                with self._lock:
+                    if self._saved != before:
+                        continue
+                    self._drop_token()
+                return "expired", None
+            except KiteError as exc:
+                logging.getLogger(__name__).warning("Zerodha holdings not read: %s", exc)
+                return "unavailable", None
             with self._lock:
                 if self._saved != before:
-                    return self.live()
-                self._drop_token()
-            return "expired", None
-        except KiteError as exc:
-            logging.getLogger(__name__).warning("Zerodha holdings not read: %s", exc)
-            return "unavailable", None
-        with self._lock:
-            if self._saved != before:
-                return self.live()
-            fresh = self._live
-            if fresh is not None and self._clock() - fresh[0] < LIVE_SECONDS:
-                return "live", fresh[1]
-            self._live = (self._clock(), Live(parse_shares(shares), parse_funds(funds)))
-            return "live", self._live[1]
+                    continue
+                fresh = self._live
+                if fresh is not None and self._clock() - fresh[0] < LIVE_SECONDS:
+                    return "live", fresh[1]
+                self._live = (self._clock(), Live(parse_shares(shares), parse_funds(funds)))
+                return "live", self._live[1]
 
 
 class _HideCallback(logging.Filter):
