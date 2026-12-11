@@ -6,6 +6,7 @@ start; symbols with bars take the latest day in bulk, and a history call only wh
 trading day is missing.
 """
 
+import contextlib
 import json
 import logging
 import random
@@ -96,6 +97,16 @@ class Refresher:
         self._lock = threading.Lock()
         self._aborted = False
         self._progress = self._new_progress(None)
+        self._phases: dict[str, float] = {}
+
+    @contextlib.contextmanager
+    def _phase(self, name: str):
+        """Add the wall time of a block to the update's timing summary."""
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self._phases[name] = self._phases.get(name, 0.0) + time.monotonic() - started
 
     @staticmethod
     def _new_progress(kind: str | None) -> dict:
@@ -194,6 +205,7 @@ class Refresher:
             ).fetchone()
             kind = "update" if has_bars else "backfill"
         self._progress = self._new_progress(kind)
+        self._phases = {}
         self._aborted = False
         run_id = cur.execute(
             "INSERT INTO refresh_runs (started, kind, status, rows) VALUES (?, ?, 'running', 0)"
@@ -233,8 +245,11 @@ class Refresher:
             action_check = None
         else:
             if not self._aborted:
-                self._check_funds(cur)
-                self._fill_gaps(cur)
+                with self._phase("fund check"):
+                    self._check_funds(cur)
+                with self._phase("price gap fill"):
+                    self._fill_gaps(cur)
+        self._print_timing()
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
         cur.execute("BEGIN")
@@ -257,6 +272,11 @@ class Refresher:
             cur.execute("ROLLBACK")
             raise
         return status == "success"
+
+    def _print_timing(self) -> None:
+        if self._phases:
+            parts = ", ".join(f"{name.strip()} {sec:.1f}s" for name, sec in self._phases.items())
+            print(f"Timing: {parts}", flush=True)
 
     def _check_funds(self, cur) -> None:
         """Mark which symbols are funds, once each. Never fails the price refresh."""
@@ -441,7 +461,8 @@ class Refresher:
     def _refresh(self, cur) -> tuple[int, list[str], dict[str, int]]:
         today = self._today()
         floor = max(SOURCE_FLOOR, today - timedelta(days=365 * self._years))
-        self._sync_instruments(cur)
+        with self._phase("stock list sync"):
+            self._sync_instruments(cur)
         spans = cur.execute(
             "SELECT symbol, min(date), max(date) FROM daily_bars GROUP BY symbol"
         ).fetchall()
@@ -577,7 +598,8 @@ class Refresher:
             if start <= today:
                 items.append(index_history(name, start))
 
-        errors = self._run_items(items)
+        with self._phase("fetching and saving prices and actions"):
+            errors = self._run_items(items)
         if unchecked:
             line = (
                 f"Splits and bonuses could not be checked for {len(unchecked)} stocks."
@@ -691,7 +713,8 @@ class Refresher:
                     label, apply = pending.pop(f)
                     try:
                         result, attempts = f.result()
-                        items += apply(result) or []
+                        with self._phase("  of which saving results"):
+                            items += apply(result) or []
                         if attempts > 1:
                             p["retried"] += 1
                     except Exception as e:
@@ -775,9 +798,12 @@ class Refresher:
             raise
 
     def _write_analytics(self, cur) -> None:
-        self._write_metrics(cur)
-        write_mood(cur)
-        write_scores(cur)
+        with self._phase("metrics"):
+            self._write_metrics(cur)
+        with self._phase("mood"):
+            write_mood(cur)
+        with self._phase("scores"):
+            write_scores(cur)
 
     def _sync_instruments(self, cur) -> None:
         try:
