@@ -353,7 +353,7 @@ class Zerodha:
             self._drop_token()
 
     def live(self) -> tuple[str, Live | None]:
-        """(live, holdings) while linked; otherwise no_key, off, expired or unavailable with None."""
+        """(live, holdings) while linked; otherwise no_key, off, expired or unavailable, None."""
         with self._lock:
             state = self.state()
             if state != "live":
