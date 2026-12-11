@@ -105,6 +105,14 @@ def test_first_run_backfills_equities_and_indices(con, spy):
     assert run == [("backfill", "success", 40, None)]
 
 
+def test_update_prints_a_timing_line_for_each_phase(con, spy, capsys):
+    assert refresher(con, spy).run()
+
+    line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("Timing: "))
+    for phase in ("stock list sync", "fetching and saving", "metrics", "mood", "scores"):
+        assert phase in line
+
+
 def test_second_run_fetches_nothing_new(con, spy):
     refresher(con, spy).run()
     spy.calls.clear()
