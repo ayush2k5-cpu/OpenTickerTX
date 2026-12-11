@@ -4,6 +4,7 @@ import duckdb
 from fastapi import Depends, Request
 
 from opentickertx.quotes import DelayedQuotes
+from opentickertx.zerodha import Zerodha
 
 
 def get_con(request: Request) -> duckdb.DuckDBPyConnection:
@@ -20,3 +21,10 @@ def get_quotes(request: Request) -> DelayedQuotes:
 
 
 Quotes = Annotated[DelayedQuotes, Depends(get_quotes)]
+
+
+def get_zerodha(request: Request) -> Zerodha:
+    return request.app.state.zerodha
+
+
+ZerodhaDep = Annotated[Zerodha, Depends(get_zerodha)]

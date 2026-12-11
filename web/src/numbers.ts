@@ -2,6 +2,7 @@
 // Pages call these instead of building their own Intl formatters.
 
 const plainFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const unitsFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 const rupeeFormat = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const rupeeSignedFormat = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -21,6 +22,9 @@ export type Direction = "up" | "down" | "flat";
 
 /** Plain number with Indian grouping: 12,34,567.5 */
 export const plain = (value: number) => plainFormat.format(value);
+
+/** Fund units, kept to 3 decimals as funds report them: 1.803 */
+export const units = (value: number) => unitsFormat.format(value);
 
 /** Rupees with Indian grouping: ₹3,842.10 */
 export const rupee = (value: number) => rupeeFormat.format(value);

@@ -27,7 +27,7 @@ def bar(day, close=100, **fields):
 
 
 @pytest.fixture
-def market(con, tmp_path):
+def market_client(con, tmp_path):
     bars = {}
     for n in range(1, 12):
         for prefix, close in (("UP", 100 + n), ("DOWN", 100 - n)):
@@ -52,22 +52,31 @@ def market(con, tmp_path):
             bar(SESSION - timedelta(days=2), 204),
             bar(SESSION - timedelta(days=1), 200),
             bar(SESSION, 210),
+            bar(SESSION + timedelta(days=1), 220),
         ],
         "India VIX": [bar(SESSION, 15, prev_close=20, volume=1000000)],
         "Nifty IT": [bar(YEAR_AGO)],
     }
     (tmp_path / "index_bars.json").write_text(json.dumps(indices))
     source = FakeMarketSource(tmp_path)
-    # Refresh on a fixture holiday: every symbol's history ends before the run date.
+    # The last session in the fixture has an index bar but no share bars.
     refresh = Refresher(con, source, today=lambda: SESSION + timedelta(days=1))
     assert refresh.run()
     with TestClient(create_app(con, refresher=refresh), base_url="http://127.0.0.1") as client:
-        response = client.get(OVERVIEW)
-        assert response.status_code == 200
-        return response.json()
+        yield client
 
 
-def test_overview_uses_last_trading_session_for_indices_and_trends(market):
+@pytest.fixture
+def market(market_client):
+    response = market_client.get(OVERVIEW)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_overview_uses_latest_share_session_for_indices_and_trends(market, market_client):
+    health = market_client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["data_as_of"] == SESSION.isoformat()
     assert market["as_of"] == SESSION.isoformat()
     assert market["indices"] == [
         {

@@ -22,9 +22,20 @@ export type RefreshStatus = {
   last_success: string | null;
   last_error: string | null;
   history_start: string | null;
+  price_action_check: { unchecked: number; held: number } | null;
 };
 
 export type RefreshNotice = { tone: "info" | "error"; text: string };
+
+export function priceActionNotice(status: RefreshStatus | null): RefreshNotice | null {
+  const check = status?.price_action_check;
+  if (!check?.unchecked) return null;
+  const { unchecked, held } = check;
+  const stocks = (count: number) => `${count} ${count === 1 ? "stock" : "stocks"}`;
+  const warning = `Splits and bonuses could not be checked for ${stocks(unchecked)}, so some price moves may be wrong. The next update tries again.`;
+  const heldBack = held ? ` Prices for ${stocks(held)} were held back after a large move.` : "";
+  return { tone: "info", text: warning + heldBack };
+}
 
 /** Progress line for the steps that run after the prices are in. */
 export function finishingText({ kind, done, remaining }: RefreshStatus): string {

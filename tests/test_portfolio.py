@@ -47,6 +47,7 @@ def test_portfolio_combines_accounts_and_excludes_unpriced_stocks_from_totals(cl
         "day_change": pytest.approx(30),
         "day_change_pct": pytest.approx(100 * 30 / 700),
         "unpriced": 1,
+        "funds_without_day_change": 0,
     }
     first, fund, unpriced = result["rows"]
     lines = first.pop("lines")
@@ -137,6 +138,8 @@ def test_edit_and_delete_holdings(client, seed, con):
     assert portfolio(client) == {
         "accounts": [],
         "rows": [],
+        "funds": [],
+        "zerodha": "no_key",
         "totals": {
             "invested": 0,
             "value": 0,
@@ -145,6 +148,7 @@ def test_edit_and_delete_holdings(client, seed, con):
             "day_change": 0,
             "day_change_pct": None,
             "unpriced": 0,
+            "funds_without_day_change": 0,
         },
     }
 

@@ -6,6 +6,7 @@ start; symbols with bars take the latest day in bulk, and a history call only wh
 trading day is missing.
 """
 
+import json
 import logging
 import random
 import threading
@@ -156,6 +157,9 @@ class Refresher:
             "SELECT min(b.date) FROM daily_bars b JOIN instruments i USING (symbol)"
             " WHERE NOT i.is_index"
         ).fetchone()[0]
+        action_check = cur.execute(
+            "SELECT value FROM app_settings WHERE key = 'price_action_check'"
+        ).fetchone()
         return {
             "state": "running" if running else "idle",
             "kind": p["kind"] if running else None,
@@ -171,6 +175,7 @@ class Refresher:
             "last_success": last_success.isoformat() if last_success else None,
             "last_error": last[1] if last and last[0] == "failed" else None,
             "history_start": history_start.isoformat() if history_start else None,
+            "price_action_check": json.loads(action_check[0]) if action_check else None,
         }
 
     def _execute(self, history_years: int | None) -> bool:
@@ -196,11 +201,12 @@ class Refresher:
             [now, kind],
         ).fetchone()[0]
         rows = 0
+        action_check = None
         sessions = McpSessions()
         try:
             try:
                 if history_years is None:
-                    rows, errors = sessions.run(self._refresh, cur)
+                    rows, errors, action_check = sessions.run(self._refresh, cur)
                 else:
                     rows, errors = sessions.run(self._download_history, cur, history_years)
             finally:
@@ -224,16 +230,32 @@ class Refresher:
                 )
         except Exception as e:
             status, error = "failed", f"{type(e).__name__}: {e}"
+            action_check = None
         else:
             if not self._aborted:
                 self._check_funds(cur)
                 self._fill_gaps(cur)
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
-        cur.execute(
-            "UPDATE refresh_runs SET finished = ?, status = ?, rows = ?, error = ? WHERE id = ?",
-            [datetime.now(), status, rows, error, run_id],
-        )
+        cur.execute("BEGIN")
+        try:
+            cur.execute(
+                "UPDATE refresh_runs SET finished = ?, status = ?, rows = ?, error = ?"
+                " WHERE id = ?",
+                [datetime.now(), status, rows, error, run_id],
+            )
+            if action_check is not None and not self._aborted:
+                if action_check["unchecked"]:
+                    cur.execute(
+                        "INSERT OR REPLACE INTO app_settings VALUES ('price_action_check', ?)",
+                        [json.dumps(action_check)],
+                    )
+                else:
+                    cur.execute("DELETE FROM app_settings WHERE key = 'price_action_check'")
+            cur.execute("COMMIT")
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
         return status == "success"
 
     def _check_funds(self, cur) -> None:
@@ -416,7 +438,7 @@ class Refresher:
             raise
         return result
 
-    def _refresh(self, cur) -> tuple[int, list[str]]:
+    def _refresh(self, cur) -> tuple[int, list[str], dict[str, int]]:
         today = self._today()
         floor = max(SOURCE_FLOOR, today - timedelta(days=365 * self._years))
         self._sync_instruments(cur)
@@ -563,7 +585,7 @@ class Refresher:
             )
             logger.warning(line)
             print(line, flush=True)
-        return rows, errors
+        return rows, errors, {"unchecked": len(unchecked), "held": len(held)}
 
     def _read_day_files(self, cur, today: date) -> tuple[date, list[tuple[date, dict]]]:
         """The newest stored share day, and the daily files after it, oldest first.

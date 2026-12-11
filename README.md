@@ -1,8 +1,8 @@
 # OpenTickerTX
 
-A free, open-source stock screener for Indian markets (NSE) that runs locally on your machine. Beginner friendly, youth-oriented, privacy-preserving, with no accounts, no subscription, and no hosted servers.
+A free, open-source stock screener for Indian markets (NSE) that runs locally on your machine. OpenTickerTX itself requires no account or subscription and runs without a hosted server.
 
-It screens on price, volume, technical and fundamental filters, with stock charts, a six-pillar scorecard, red flags, peer compare, simple revenue and EPS trend estimates, a watchlist, a portfolio and a market overview. Fundamentals cover the Nifty 500.
+It screens on price, volume, technical and fundamental filters, with stock charts, a six-pillar scorecard, red flags, peer compare, and simple revenue and EPS trend estimates. The Market page includes a sector heatmap. The Watchlist shows filings, news and upcoming events. The Portfolio tracks shares, ETFs and mutual funds with optional read-only Zerodha linking. Fundamentals cover the Nifty 500.
 
 OpenTickerTX shows scores and signals only. It never gives investment advice or price targets.
 
@@ -17,15 +17,40 @@ OpenTickerTX shows scores and signals only. It never gives investment advice or 
 
 ## Installation
 
-Clone the repository and install it in editable mode:
+Clone the repository and create a virtual environment from the checkout.
 
 ```bash
 git clone https://github.com/ayush2k5-cpu/OpenTickerTX.git
 cd OpenTickerTX
-pip install -e .
+python -m venv .venv
 ```
 
-> **Note:** Run `pip install -e .` rather than a plain `pip install .`. A non-editable install cannot locate the `web/` directory when building the frontend assets. The first start will run `npm ci --ignore-scripts` and build the web UI automatically, so internet access is required once during the initial start.
+On Windows, use `py -3.12 -m venv .venv` if the Python Launcher is how you access Python 3.12.
+
+Install in editable mode so the app can find `web/` next to the Python package.
+
+On Windows (PowerShell):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\opentickertx.exe start
+```
+
+On Linux or macOS:
+
+```sh
+. .venv/bin/activate
+python -m pip install -e .
+opentickertx start
+```
+
+Run the remaining `opentickertx` commands with the virtual environment active, or use the executable in `.venv\Scripts\` on Windows or `.venv/bin/` on Linux and macOS.
+
+If `web/dist/index.html` is missing, `start` runs `npm ci --ignore-scripts` and `npm run build` in `web/`. Installing dependencies and fetching market data require internet access.
+
+### Upgrading
+
+Stop the app and [back up your database](#backup) before starting the new version. Database migrations are forward-only. Reinstall with `python -m pip install -e .` using your virtual environment's Python. If you have an existing UI build, run `npm ci --ignore-scripts` and `npm run build` in `web/` to refresh it. See the [release notes](CHANGELOG.md).
 
 ---
 
@@ -33,13 +58,8 @@ pip install -e .
 
 ### Start the Web Application
 
-To launch the local web server and open the UI in your default browser:
+The app opens the UI at `http://127.0.0.1:8000/` by default. The `start` command accepts two flags.
 
-```bash
-opentickertx start
-```
-
-Optional flags:
 - `--port <PORT>`: Port to listen on (default: `8000`).
 - `--no-browser`: Start the server without opening the browser automatically.
 
@@ -53,7 +73,7 @@ To incrementally refresh market data with the latest end-of-day figures:
 opentickertx update
 ```
 
-The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It is fast, safe, and designed for scheduled runs.
+The update command checks for missing trading dates and fetches the latest bhavcopy quotes, updates adjustment factors, and recomputes metrics. It also refreshes NAVs for saved mutual fund holdings.
 
 To extend price history backwards for longer backtests (up to 5 years):
 ```bash
@@ -77,7 +97,11 @@ Company fundamentals (statements, valuation and profitability ratios) cover the 
 opentickertx update --fundamentals
 ```
 
-The first app start pulls them in the background once the Nifty 500 list is loaded (about 10 minutes). A rerun skips stocks fetched in the last 6 days, so a stopped run picks up where it left off, and a failed stock keeps its old numbers. Plain `opentickertx update` stays prices only.
+The app pulls them in the background at startup when the Nifty 500 list is available and needs its first fundamentals backfill (about 10 minutes). A rerun skips stocks fetched in the last 6 days, so a stopped run picks up where it left off, and a failed stock keeps its old numbers. Fundamentals use a separate refresh from the regular price and NAV update.
+
+### Sector Heatmap
+
+On the Market page, each sector tile shows the equal-weight average daily percentage change and the number of stocks included. The heatmap uses the latest stored share session and includes stocks with both a sector label and a daily change for that session. Load the optional Nifty index lists to populate sector labels.
 
 ### Backtesting and Older History
 
@@ -116,13 +140,11 @@ Scheduling is optional. It only saves you the wait at startup. To schedule it, r
 
 ### Windows Task Scheduler
 
-To create a scheduled task on Windows running Monday through Friday at 18:30 IST:
+Create a scheduled task on Windows for Monday through Friday at 18:30 IST. Replace `C:\path\to\OpenTickerTX` with your checkout path.
 
 ```cmd
-schtasks /create /tn "OpenTickerTX_DailyUpdate" /tr "\"%USERPROFILE%\.venv\Scripts\opentickertx.exe\" update" /sc weekly /d MON,TUE,WED,THU,FRI /st 18:30
+schtasks /create /tn "OpenTickerTX_DailyUpdate" /tr "\"C:\path\to\OpenTickerTX\.venv\Scripts\opentickertx.exe\" update" /sc weekly /d MON,TUE,WED,THU,FRI /st 18:30
 ```
-
-*(Adjust the path to `opentickertx.exe` if your virtual environment is located elsewhere.)*
 
 To remove the scheduled task:
 ```cmd
@@ -144,7 +166,7 @@ On systems with `cron`, edit your crontab using `crontab -e` and add the followi
 Add a second job once a week, for example Saturday morning:
 
 ```cmd
-schtasks /create /tn "OpenTickerTX_WeeklyFundamentals" /tr "\"%USERPROFILE%\.venv\Scripts\opentickertx.exe\" update --fundamentals" /sc weekly /d SAT /st 09:00
+schtasks /create /tn "OpenTickerTX_WeeklyFundamentals" /tr "\"C:\path\to\OpenTickerTX\.venv\Scripts\opentickertx.exe\" update --fundamentals" /sc weekly /d SAT /st 09:00
 ```
 
 ```cron
@@ -155,20 +177,35 @@ schtasks /create /tn "OpenTickerTX_WeeklyFundamentals" /tr "\"%USERPROFILE%\.ven
 
 ## Portfolio
 
-The Portfolio page shows what your holdings are worth at the latest stored closing price: invested amount, value, gain, today's change, and each stock's share and score. Holdings stay in your local data file. No broker account is linked.
+The Portfolio page shows invested amount, value, gain, day change and each holding's share of the portfolio. It values saved shares and ETFs at the latest stored closing price and saved mutual funds at the latest stored NAV. Saved holdings stay in your local database.
 
 - **Add by hand:** account name, NSE symbol, quantity and average price.
-- **Import a file:** `.csv` or `.xlsx`, up to 2 MB. Zerodha Console holdings exports are detected; for other files you choose the symbol, quantity and average price columns. A preview shows what changes before you save, and saving replaces all holdings in that account.
-- **Limits:** only NSE shares and ETFs the app already stores. Anything else, including mutual funds and BSE-only stocks, is listed as not imported. There is no history chart, sold-stock profit or dividend tracking.
+- **Import a file.** Upload a `.csv` or `.xlsx` up to 2 MB. The app recognises Zerodha Console holdings exports, including their **Mutual Funds** sheet in supported workbooks. For other files, choose the share symbol, quantity and average price columns. Review the preview before saving. Saving replaces the account's share lines and replaces its fund lines when the import includes a recognised fund sheet with available AMFI data. Unsupported rows, such as BSE-only stocks, appear in the preview.
 - **Split or bonus:** when one happens after you entered a holding, the page flags it and changes your numbers only when you apply it.
 
-> **Upgrading from an earlier version:** run `pip install -e .` again (the importer needs `openpyxl`). Back up your data file first: after the new version opens it, older versions cannot.
+### Mutual Funds
+
+In Portfolio, search for a scheme, select its plan and option, and enter the account, units and average NAV. The app identifies schemes by ISIN, including during import. NAVs come from AMFI for personal use and show their publication date. OpenTickerTX saves NAVs only for funds you hold and refreshes them while the app is running or when you run `opentickertx update`.
+
+### Link Zerodha
+
+1. Open the app's **Settings → Zerodha linking**. Create your own Kite Connect app and set its redirect URL to the address shown in Settings. With the default port it is `http://127.0.0.1:8000/api/zerodha/callback`.
+2. Enter your own API key and secret in **Zerodha linking** and select **Save key**.
+3. Go to **Portfolio**, select **Connect Zerodha**, and finish signing in on Zerodha. If the browser fails to return to OpenTickerTX, copy the `request_token` value from the redirect address and use **Connect with this token** under **Zerodha did not return you to this app?** in Settings.
+
+The read-only connection displays live share and fund holdings in Portfolio. Live holdings are kept in memory and take the place of the saved account named `Zerodha` on screen while connected. The session expires at 6:00 AM IST the next day. Use **Disconnect Zerodha** in Portfolio to end the session and **Remove key** in Settings to delete the local credentials file.
+
+## Filings, News and Upcoming Events
+
+Stock pages show company filings from NSE and headlines from Google News. The Watchlist brings them together for watched stocks and stocks in saved holdings. OpenTickerTX is a personal, local feed reader. It shows headlines, publishers, dates and source links. Google News searches use the stored company name.
+
+The Watchlist also shows upcoming NSE ex-dates for those stocks, including dividends, bonuses and splits. NSE typically announces them a few days ahead. The list reflects announcements the app has received and depends on stored company names.
 
 ---
 
 ## Data Storage, Backup, and Reset
 
-OpenTickerTX stores all application data in a single local DuckDB database file outside the repository so you never commit market data by accident.
+OpenTickerTX stores saved holdings, market data and app settings in a local DuckDB database outside the repository by default. Zerodha linking stores its key, secret and session token separately in `zerodha.json` in the same data directory.
 
 - **Default data directory:** `~/.opentickertx/`
 - **Database file:** `~/.opentickertx/opentickertx.duckdb`
@@ -180,7 +217,7 @@ cp ~/.opentickertx/opentickertx.duckdb ~/.opentickertx/opentickertx.duckdb.bak
 ```
 
 ### Delete / Reset
-To reset your data completely and trigger a clean backfill on the next run, simply remove the database file:
+To reset the database and trigger a clean backfill on the next run, stop the app and remove the database file:
 ```bash
 rm ~/.opentickertx/opentickertx.duckdb
 ```
@@ -217,7 +254,9 @@ This repository ships **no NSE market data**. Each user fetches data directly on
   - [NSE India MCP](https://mcp.nseindia.in/)
   - [NSE Terms of Use](https://www.nseindia.com/static/nse-terms-of-use)
   - [Nifty Indices Terms of Use](https://www.niftyindices.com/terms-of-use) (index members and company names, see `docs/DataSources.md`)
-  - `yfinance` (fundamentals and older Nifty 50 days): an unofficial Yahoo Finance wrapper meant for personal use; see `docs/DataSources.md`
+  - `yfinance` (fundamentals and older Nifty 50 days) is an unofficial Yahoo Finance wrapper meant for personal use.
+
+See [Data Sources](docs/DataSources.md) for AMFI NAVs, NSE and Google News feeds, heatmap inputs and Zerodha's read-only holdings connection.
 
 ---
 
@@ -234,15 +273,19 @@ OpenTickerTX is an analytical tool that calculates indicators, filters, and mark
 Contributions are welcome! Please ensure code quality and test compliance before submitting pull requests:
 
 ### Running Tests
-Python tests use `pytest` and never hit live networks (all tests use fake adapters and local fixtures):
+Install the development dependencies with your virtual environment's Python first. By default, Python tests use fake adapters and local fixtures.
+
 ```bash
-pytest
+python -m pip install -e ".[dev]"
+python -m pytest
 ```
 
-Frontend tests and formatting:
+Run the frontend type check, tests and production build.
+
 ```bash
 cd web
-npm test
+npm ci --ignore-scripts
+npm run check
 ```
 
 ### Frontend Dev Server

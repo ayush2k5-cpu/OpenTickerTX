@@ -1,0 +1,42 @@
+.sector-heatmap {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sector-heatmap-map {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sector-heatmap-tile {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  font-size: var(--type-sm);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.sector-heatmap-up {
+  background: color-mix(in srgb, var(--c-up) var(--sector-tint), var(--c-surface-2));
+}
+
+.sector-heatmap-down {
+  background: color-mix(in srgb, var(--c-down) var(--sector-tint), var(--c-surface-2));
+}
+
+.sector-heatmap-change {
+  margin-block: var(--space-1);
+  font-size: var(--type-lg);
+  font-weight: 700;
+}
+
+.sector-heatmap-count { font-size: var(--type-xs); }

@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from opentickertx.amfi import Amfi
 from opentickertx.portfolio_import import ImportFileError, read_holdings
 from opentickertx.routes.deps import get_con
 from opentickertx.routes.portfolio_import import router
@@ -48,6 +49,7 @@ def client(con):
         """
     )
     app = FastAPI()
+    app.state.amfi = Amfi(lambda: "")
     app.include_router(router)
     app.dependency_overrides[get_con] = lambda: con.cursor()
     return TestClient(app)
@@ -86,7 +88,6 @@ def test_zerodha_preview_adds_pledged_matches_isin_and_lists_the_rest(client, co
             ["ZZZ", "INE_Z", 1, 1, 0, 0, 10],
             ["CCC", "INE_C", 0, 0, 0, 0, 10],
         ],
-        funds=["Some Fund"],
     )
 
     body = preview(client, data).json()
@@ -96,7 +97,8 @@ def test_zerodha_preview_adds_pledged_matches_isin_and_lists_the_rest(client, co
         ("AAA", 8, "added"),
         ("BBB", 1, "added"),
     ]
-    assert [x["label"] for x in body["not_imported"]] == ["ZZZ", "Some Fund"]
+    assert [x["label"] for x in body["not_imported"]] == ["ZZZ"]
+    assert body["funds"] == []
     assert stored(con) == []
 
 

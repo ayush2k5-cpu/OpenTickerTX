@@ -40,7 +40,8 @@ class HoldingsFile:
     needs_mapping: bool = False
     as_of: date | None = None
     lines: list[FileLine] = field(default_factory=list)
-    mutual_funds: list[str] = field(default_factory=list)
+    # None when the file has no fund sheet; otherwise one line per fund, its ISIN in `isin`.
+    funds: list[FileLine] | None = None
 
 
 Rows = list[list]
@@ -113,9 +114,10 @@ def _cell(row: list, index: int | None):
     return row[index] if index is not None and index < len(row) else None
 
 
-def _lines(rows: Rows, names: dict[str, int], symbol: str, quantities, average: str):
+def _lines(rows: Rows, names: dict[str, int], symbol: str, quantities, average: str, fold=True):
     for row in rows:
-        name = _text(_cell(row, names[symbol])).upper()
+        name = _text(_cell(row, names[symbol]))
+        name = name.upper() if fold else name
         if not name:
             continue
         parts = [_number(_cell(row, names[q])) for q in quantities if q in names]
@@ -124,7 +126,7 @@ def _lines(rows: Rows, names: dict[str, int], symbol: str, quantities, average: 
             name,
             _text(_cell(row, names.get("isin"))).upper(),
             sum(known) if known else None,
-            _number(_cell(row, names[average])),
+            _number(_cell(row, names.get(average))),
         )
 
 
@@ -149,9 +151,9 @@ def _zerodha(sheets: dict[str, Rows]) -> HoldingsFile | None:
     found = _header(funds, ("symbol",))
     if found:
         at, names = found
-        result.mutual_funds = [
-            label for row in funds[at + 1 :] if (label := _text(_cell(row, names["symbol"])))
-        ]
+        result.funds = list(
+            _lines(funds[at + 1 :], names, "symbol", ZERODHA_QUANTITIES, "average price", False)
+        )
     return result
 
 
