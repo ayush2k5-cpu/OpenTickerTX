@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from "reac
 import { Link } from "react-router";
 import { formatDay } from "../format";
 import FundTable from "./FundTable";
+import PortfolioInsights from "./PortfolioInsights";
 import ZerodhaConnect from "./ZerodhaConnect";
 import { percent, percentChange, plain, rupee, rupeeChange } from "../numbers";
 import {
@@ -546,6 +547,7 @@ export default function Portfolio() {
       {portfolio && (
         <>
           <Totals totals={portfolio.totals} />
+          <PortfolioInsights insights={portfolio.insights} />
           <section className="portfolio-section">
             <div className="portfolio-actions">
               <h2>Holdings</h2>
