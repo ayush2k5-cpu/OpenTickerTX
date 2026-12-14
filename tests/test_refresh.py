@@ -86,7 +86,7 @@ def spy(source_dir):
 
 
 def refresher(con, source, **kw) -> Refresher:
-    return Refresher(con, source, today=lambda: TODAY, sleep=lambda s: None, **kw)
+    return Refresher(con, source, today=lambda: TODAY, **kw)
 
 
 def count(con, symbol: str) -> int:
@@ -386,37 +386,16 @@ def many_symbols(source_dir, n: int) -> list[str]:
     return symbols
 
 
-def test_flaky_step_is_retried_and_counted_as_retried(con, spy, capsys):
-    real = spy.fetch_bars
-    tries = {"BBB": 0}
-
-    def flaky(symbol, start, end):
-        if symbol == "BBB":
-            tries["BBB"] += 1
-            if tries["BBB"] < 3:
-                raise ConnectionError("blip")
-        return real(symbol, start, end)
-
-    spy.fetch_bars = flaky
-    r = refresher(con, spy)
-
-    assert r.run()
-
-    assert tries["BBB"] == 3 and count(con, "BBB") == 10
-    assert r._progress["retried"] == 1 and r._progress["errors"] == 0  # noqa: SLF001
-    assert "summary: 11 ok, 1 retried, 0 failed. Failed: none" in capsys.readouterr().out
-
-
-def test_step_failing_all_attempts_is_counted_and_named(con, spy, capsys):
+def test_failing_step_is_not_retried_here_and_is_counted_and_named(con, spy, capsys):
     spy.fail = {"BBB"}
     r = refresher(con, spy)
 
     assert r.run() is False
 
-    assert spy.calls.count("history:BBB") == 3
+    assert spy.calls.count("history:BBB") == 1
     out = capsys.readouterr().out
-    assert "summary: 11 ok, 0 retried, 1 failed. Failed: BBB" in out
-    assert "12 of 12 steps done, 1 failed (8.3%), 0 retried" in out
+    assert "summary: 11 ok, 1 failed. Failed: BBB" in out
+    assert "12 of 12 steps done, 1 failed (8.3%)" in out
 
 
 def test_too_many_failures_stop_the_run_early(con, spy, source_dir):
@@ -448,16 +427,16 @@ def test_few_failures_do_not_stop_the_run(con, spy, source_dir):
 
 def test_status_reports_counts_while_running(con, spy):
     r = refresher(con, spy)
-    r._progress.update(kind="backfill", done=40, total=100, errors=2, retried=3)  # noqa: SLF001
+    r._progress.update(kind="backfill", done=40, total=100, errors=2)  # noqa: SLF001
     r._lock.acquire()  # noqa: SLF001
     try:
         s = r.status()
     finally:
         r._lock.release()  # noqa: SLF001
 
-    assert (s["done"], s["total"], s["remaining"], s["errors"], s["retried"]) == (40, 100, 60, 2, 3)
+    assert (s["done"], s["total"], s["remaining"], s["errors"]) == (40, 100, 60, 2)
     assert s["failure_percent"] == 5.0
-    assert "40 of 100 steps done, 2 failed (5.0%), 3 retried" in s["progress"]
+    assert "40 of 100 steps done, 2 failed (5.0%)" in s["progress"]
 
 
 def test_update_runs_on_the_stored_list_when_the_list_fetch_fails(con, spy, monkeypatch):

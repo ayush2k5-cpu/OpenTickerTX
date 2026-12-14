@@ -38,8 +38,6 @@ SOURCE_FLOOR = date(2021, 11, 22)
 MAX_YEARS = 5
 BULK_SIZE = 50
 WRITE_BATCH = 100  # stocks saved per transaction; an interrupted update loses at most one batch
-ATTEMPTS = 3
-BACKOFF_SECONDS = 1.0
 PROGRESS_SECONDS = 30
 FUND_CHECK_WORKERS = 2
 # This many lookups failing one after another means the source is down or throttling.
@@ -84,7 +82,6 @@ class Refresher:
         years: int = 1,
         workers: int = 4,
         today: Callable[[], date] = date.today,
-        sleep: Callable[[float], None] = time.sleep,
         fund_check: Callable[[str], bool | None] | None = None,
         share_history: Callable[[str, date, date], list[Bar]] | None = None,
         shuffle: Callable[[list], None] = random.shuffle,
@@ -99,7 +96,6 @@ class Refresher:
         self._years = max(1, min(years, MAX_YEARS))
         self._workers = max(1, workers)
         self._today = today
-        self._sleep = sleep
         self._lock = threading.Lock()
         self._aborted = False
         self._progress = self._new_progress(None)
@@ -116,7 +112,7 @@ class Refresher:
 
     @staticmethod
     def _new_progress(kind: str | None) -> dict:
-        return {"kind": kind, "done": 0, "total": 0, "errors": 0, "retried": 0}
+        return {"kind": kind, "done": 0, "total": 0, "errors": 0}
 
     @property
     def source(self) -> MarketSource:
@@ -184,7 +180,6 @@ class Refresher:
             "remaining": max(p["total"] - p["done"], 0) if running else 0,
             "errors": p["errors"] if running else 0,
             "total": p["total"] if running else 0,
-            "retried": p["retried"] if running else 0,
             "failure_percent": round(100 * p["errors"] / p["done"], 1)
             if running and p["done"]
             else 0.0,
@@ -729,17 +724,15 @@ class Refresher:
             while items or pending:
                 p["total"] += len(items)
                 for label, fetch, apply in items:
-                    pending[pool.submit(copy_context().run, self._attempt, fetch)] = (label, apply)
+                    pending[pool.submit(copy_context().run, fetch)] = (label, apply)
                 items = []
                 finished, _ = wait(pending, timeout=PROGRESS_SECONDS, return_when=FIRST_COMPLETED)
                 for f in finished:
                     label, apply = pending.pop(f)
                     try:
-                        result, attempts = f.result()
+                        result = f.result()
                         with self._phase("  of which saving results"):
                             items += apply(result) or []
-                        if attempts > 1:
-                            p["retried"] += 1
                     except Exception as e:
                         errors.append(f"{label}: {e}")
                         p["errors"] += 1
@@ -762,23 +755,12 @@ class Refresher:
         self._summarize(failed)
         return errors
 
-    def _attempt(self, fetch: Callable[[], object]) -> tuple[object, int]:
-        """Run one fetch, retrying with a short backoff; returns the result and attempts used."""
-        for attempt in range(1, ATTEMPTS + 1):
-            try:
-                return fetch(), attempt
-            except Exception:
-                if attempt == ATTEMPTS:
-                    raise
-                self._sleep(BACKOFF_SECONDS * attempt)
-        raise AssertionError("unreachable")
-
     def progress_line(self) -> str:
         p = self._progress
         pct = 100 * p["errors"] / p["done"] if p["done"] else 0.0
         return (
             f"{p['kind']}: {p['done']} of {p['total']} steps done, "
-            f"{p['errors']} failed ({pct:.1f}%), {p['retried']} retried"
+            f"{p['errors']} failed ({pct:.1f}%)"
         )
 
     def _report(self) -> None:
@@ -788,9 +770,9 @@ class Refresher:
 
     def _summarize(self, failed: list[str]) -> None:
         p = self._progress
-        ok = p["done"] - p["errors"] - p["retried"]
+        ok = p["done"] - p["errors"]
         names = ", ".join(failed) if failed else "none"
-        line = f"summary: {ok} ok, {p['retried']} retried, {p['errors']} failed. Failed: {names}"
+        line = f"summary: {ok} ok, {p['errors']} failed. Failed: {names}"
         logger.info(line)
         print(line, flush=True)
 

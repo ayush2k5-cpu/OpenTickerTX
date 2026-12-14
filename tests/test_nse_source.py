@@ -402,10 +402,11 @@ def test_transient_errors_give_up_after_the_retry_budget():
     def answer(tool, args):
         raise TimeoutError("slow")
 
-    src, _ = source(answer)
+    src, replies = source(answer)
 
     with pytest.raises(NseError, match="TimeoutError"):
         src.fetch_latest_bars(["TCS"])
+    assert len(replies.calls) == 3
 
 
 @pytest.mark.live

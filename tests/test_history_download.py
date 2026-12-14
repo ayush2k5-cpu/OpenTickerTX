@@ -85,7 +85,7 @@ def history_source(tmp_path, con, seed):
 
 @pytest.fixture
 def history_client(con, history_source):
-    refresher = Refresher(con, history_source, workers=1, today=lambda: TODAY, sleep=lambda s: None)
+    refresher = Refresher(con, history_source, workers=1, today=lambda: TODAY)
     with TestClient(create_app(con, refresher=refresher), base_url="http://localhost") as client:
         yield client
 
