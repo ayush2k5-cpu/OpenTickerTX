@@ -244,12 +244,18 @@ class Zerodha:
                 return "off"
             return "live" if self._token_live() else "expired"
 
-    def _kite(self, method: str, path: str, token: bool, form: dict | None = None) -> object:
+    def _kite(
+        self,
+        method: str,
+        path: str,
+        token: bool,
+        form: dict | None = None,
+        saved: dict[str, str] | None = None,
+    ) -> object:
         headers = {"X-Kite-Version": "3"}
         if token:
-            headers["Authorization"] = (
-                f"token {self._saved['api_key']}:{self._saved['access_token']}"
-            )
+            saved = saved or self._saved
+            headers["Authorization"] = f"token {saved['api_key']}:{saved['access_token']}"
         try:
             status, body = self._http(method, API_URL + path, headers, form)
         except KiteError:
@@ -264,16 +270,30 @@ class Zerodha:
             raise KiteError(f"Kite refused the request (HTTP {status})")
         return body.get("data")
 
+    def _newer_login(self, before: dict[str, str]) -> bool:
+        """True if another call saved a token after `before` was copied. Call with the lock."""
+        return self._saved.get("access_token") not in (None, before.get("access_token"))
+
     def save_key(self, api_key: str, api_secret: str) -> None:
-        with self._lock:
-            self._logout_quietly()
-            self._saved = {"api_key": api_key, "api_secret": api_secret}
-            self._login = self._live = None
-            self._store()
+        while True:
+            with self._lock:
+                before = dict(self._saved)
+            self._logout_quietly(before)
+            with self._lock:
+                if self._newer_login(before):
+                    continue  # that token belongs to the old key: log it out too
+                self._saved = {"api_key": api_key, "api_secret": api_secret}
+                self._login = self._live = None
+                self._store()
+                return
 
     def remove_key(self) -> None:
         with self._lock:
-            self._logout_quietly()
+            before = dict(self._saved)
+        self._logout_quietly(before)
+        with self._lock:
+            if self._newer_login(before):
+                return
             self._saved = {}
             self._login = self._live = None
             self._store()
@@ -336,12 +356,11 @@ class Zerodha:
         self._live = None
         self._store()
 
-    def _logout_quietly(self) -> None:
-        if not self._saved.get("access_token"):
+    def _logout_quietly(self, saved: dict[str, str]) -> None:
+        """Call without the lock: Kite can be slow."""
+        if not saved.get("access_token"):
             return
-        query = urlencode(
-            {"api_key": self._saved["api_key"], "access_token": self._saved["access_token"]}
-        )
+        query = urlencode({"api_key": saved["api_key"], "access_token": saved["access_token"]})
         try:
             self._kite("DELETE", f"/session/token?{query}", False)
         except KiteError:
@@ -349,28 +368,42 @@ class Zerodha:
 
     def disconnect(self) -> None:
         with self._lock:
-            self._logout_quietly()
-            self._drop_token()
+            before = dict(self._saved)
+        self._logout_quietly(before)
+        with self._lock:
+            if not self._newer_login(before):
+                self._drop_token()
 
     def live(self) -> tuple[str, Live | None]:
         """(live, holdings) while linked; otherwise no_key, off, expired or unavailable, None."""
-        with self._lock:
-            state = self.state()
-            if state != "live":
-                return state, None
-            if self._live is not None and self._clock() - self._live[0] < LIVE_SECONDS:
-                return "live", self._live[1]
+        while True:
+            with self._lock:
+                state = self.state()
+                if state != "live":
+                    return state, None
+                if self._live is not None and self._clock() - self._live[0] < LIVE_SECONDS:
+                    return "live", self._live[1]
+                before = dict(self._saved)
             try:
-                shares = self._kite("GET", "/portfolio/holdings", True)
-                funds = self._kite("GET", "/mf/holdings", True)
+                shares = self._kite("GET", "/portfolio/holdings", True, saved=before)
+                funds = self._kite("GET", "/mf/holdings", True, saved=before)
             except TokenRefused:
-                self._drop_token()
+                with self._lock:
+                    if self._saved != before:
+                        continue
+                    self._drop_token()
                 return "expired", None
             except KiteError as exc:
                 logging.getLogger(__name__).warning("Zerodha holdings not read: %s", exc)
                 return "unavailable", None
-            self._live = (self._clock(), Live(parse_shares(shares), parse_funds(funds)))
-            return "live", self._live[1]
+            with self._lock:
+                if self._saved != before:
+                    continue
+                fresh = self._live
+                if fresh is not None and self._clock() - fresh[0] < LIVE_SECONDS:
+                    return "live", fresh[1]
+                self._live = (self._clock(), Live(parse_shares(shares), parse_funds(funds)))
+                return "live", self._live[1]
 
 
 class _HideCallback(logging.Filter):

@@ -1,7 +1,9 @@
+import logging
 from datetime import date, datetime, timedelta
 
 import pytest
 
+from opentickertx import quotes
 from opentickertx.auto_update import AutoUpdater, last_closed_trading_day
 from opentickertx.source import IST
 from opentickertx.store import open_store
@@ -23,6 +25,27 @@ def at(day: int, hour: int) -> datetime:
 )
 def test_last_closed_trading_day(now, expected):
     assert last_closed_trading_day(now) == expected
+
+
+def test_missing_holiday_year_warns_once_and_uses_weekdays(monkeypatch, caplog):
+    monkeypatch.setattr(quotes, "TRADING_HOLIDAYS", {2040: {(1, 3)}})
+    monkeypatch.setattr(quotes, "_warned_calendar_years", set())
+
+    assert last_closed_trading_day(datetime(2040, 1, 3, 19, tzinfo=IST)) == date(2040, 1, 2)
+    assert not caplog.records
+
+    assert last_closed_trading_day(datetime(2041, 1, 4, 19, tzinfo=IST)) == date(2041, 1, 4)
+    assert last_closed_trading_day(datetime(2041, 1, 5, 19, tzinfo=IST)) == date(2041, 1, 4)
+    assert last_closed_trading_day(datetime(2042, 1, 3, 19, tzinfo=IST)) == date(2042, 1, 3)
+    assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+        (logging.WARNING, "Using weekday hours because 2041 has no holiday calendar"),
+        (logging.WARNING, "Using weekday hours because 2042 has no holiday calendar"),
+    ]
+
+
+def test_holiday_table_covers_current_year():
+    year = datetime.now(IST).year
+    assert year in quotes.TRADING_HOLIDAYS, f"Add the NSE trading holiday calendar for {year}"
 
 
 class FakeRefresher:

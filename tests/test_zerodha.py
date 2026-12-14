@@ -1,6 +1,8 @@
 import hashlib
+import json
 import logging
 import os
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -676,3 +678,160 @@ def test_fund_lines_read_the_isin_from_the_trading_symbol():
     )
 
     assert (fund.isin, fund.nav, fund.nav_date) == ("INF000000009", 12, date(2026, 12, 5))
+
+
+class Gate:
+    """Holds chosen Kite calls open until released."""
+
+    def __init__(self, kite, method):
+        self.kite, self.method = kite, method
+        self.reached, self.release = threading.Event(), threading.Event()
+
+    def __call__(self, method, url, headers, form):
+        if method == self.method:
+            self.reached.set()
+            assert self.release.wait(5)
+        return self.kite(method, url, headers, form)
+
+
+def gated(tmp_path, kite, clock, method):
+    zerodha = Zerodha(
+        tmp_path / "zerodha.json",
+        http=kite,
+        now=lambda: clock.now,
+        clock=lambda: clock.tick,
+    )
+    zerodha.save_key(KEY, SECRET)
+    zerodha.exchange(CODE)
+    gate = Gate(kite, method)
+    zerodha._http = gate
+    return zerodha, gate
+
+
+def in_thread(call):
+    thread = threading.Thread(target=call)
+    thread.start()
+    return thread
+
+
+def test_state_answers_while_a_holdings_call_is_open(tmp_path, kite, clock):
+    zerodha, gate = gated(tmp_path, kite, clock, "GET")
+    thread = in_thread(zerodha.live)
+    assert gate.reached.wait(5)
+
+    assert zerodha.state() == "live"
+
+    gate.release.set()
+    thread.join(5)
+
+
+def test_overlapping_live_calls_store_the_result_once(tmp_path, kite, clock):
+    zerodha, gate = gated(tmp_path, kite, clock, "GET")
+    results = []
+    threads = [in_thread(lambda: results.append(zerodha.live())) for _ in range(2)]
+    assert gate.reached.wait(5)
+    gate.release.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert [state for state, _ in results] == ["live", "live"]
+    assert results[0][1] is results[1][1] is zerodha._live[1]
+
+
+@pytest.mark.parametrize("action", ["disconnect", "remove_key"])
+def test_the_lock_is_free_during_the_logout_call(tmp_path, kite, clock, action):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    thread = in_thread(getattr(zerodha, action))
+    assert gate.reached.wait(5)
+
+    assert zerodha.state() == "live"
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == ("off" if action == "disconnect" else "no_key")
+
+
+@pytest.mark.parametrize("action", ["disconnect", "remove_key"])
+def test_a_new_token_saved_during_the_logout_is_kept(tmp_path, kite, clock, action):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    thread = in_thread(getattr(zerodha, action))
+    assert gate.reached.wait(5)
+    kite.exchange = (200, {"status": "success", "data": {"access_token": "newaccesstoken"}})
+
+    zerodha.exchange(CODE)
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == "live"
+    assert json.loads((tmp_path / "zerodha.json").read_text())["access_token"] == "newaccesstoken"
+
+
+class NthCall(Gate):
+    """Holds only the n-th call of the chosen method open."""
+
+    def __init__(self, kite, method, n):
+        super().__init__(kite, method)
+        self.n, self.seen = n, 0
+
+    def __call__(self, method, url, headers, form):
+        if method == self.method:
+            self.seen += 1
+            if self.seen == self.n:
+                self.reached.set()
+                assert self.release.wait(5)
+        return self.kite(method, url, headers, form)
+
+
+def test_the_retry_after_a_credential_change_does_not_hold_the_lock(tmp_path, kite, clock):
+    zerodha, first = gated(tmp_path, kite, clock, "GET")
+    thread = in_thread(zerodha.live)
+    assert first.reached.wait(5)
+    kite.exchange = (200, {"status": "success", "data": {"access_token": "newaccesstoken"}})
+    zerodha.exchange(CODE)
+    retry = NthCall(kite, "GET", 2)
+    zerodha._http = retry
+    first.release.set()
+    assert retry.reached.wait(5)
+
+    answers = []
+    asker = in_thread(lambda: answers.append(zerodha.state()))
+    asker.join(2)
+    stalled = asker.is_alive()
+
+    retry.release.set()
+    thread.join(5)
+    asker.join(5)
+    assert not stalled
+    assert answers == ["live"]
+
+
+@pytest.mark.parametrize(("action", "expected"), [("remove_key", "no_key"), ("save_key", "off")])
+def test_a_token_dropped_during_the_logout_does_not_cancel_the_change(
+    tmp_path, kite, clock, action, expected
+):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    args = ("newkey", "newsecret") if action == "save_key" else ()
+    thread = in_thread(lambda: getattr(zerodha, action)(*args))
+    assert gate.reached.wait(5)
+
+    zerodha._drop_token()  # what live() does when Kite refuses the token being logged out
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == expected
+    if action == "save_key":
+        assert json.loads((tmp_path / "zerodha.json").read_text())["api_key"] == "newkey"
+
+
+def test_a_new_key_is_saved_even_if_a_new_token_arrives_during_the_logout(tmp_path, kite, clock):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    thread = in_thread(lambda: zerodha.save_key("newkey", "newsecret"))
+    assert gate.reached.wait(5)
+    kite.exchange = (200, {"status": "success", "data": {"access_token": "newaccesstoken"}})
+
+    zerodha.exchange(CODE)
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == "off"
+    assert json.loads((tmp_path / "zerodha.json").read_text())["api_key"] == "newkey"
