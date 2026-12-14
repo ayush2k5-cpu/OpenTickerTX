@@ -88,7 +88,7 @@ def test_backfill_recovers_bond_only_days_across_split_and_recomputes_metrics(co
         con, market, today=lambda: TODAY, fund_check=lambda _: True, share_history=fetch
     )
     assert refresher.run(), refresher.status()["last_error"]
-    assert during_fetch == [(None, True)]
+    assert during_fetch == [None]
     assert con.execute("SELECT sma_20 FROM metrics_latest").fetchone() == (100,)
     assert con.execute(
         "SELECT date, close, prev_close, volume, turnover FROM daily_bars"
@@ -98,6 +98,45 @@ def test_backfill_recovers_bond_only_days_across_split_and_recomputes_metrics(co
 
     assert refresher.run()
     assert asked == [("AAA", day(2) - REQUEST_MARGIN, day(10) + REQUEST_MARGIN)]
+
+
+def count_metric_builds(monkeypatch):
+    builds = []
+    original = Refresher._write_metrics
+
+    def counting(self, cur):
+        builds.append(1)
+        original(self, cur)
+
+    monkeypatch.setattr(Refresher, "_write_metrics", counting)
+    return builds
+
+
+def test_update_with_gap_fill_builds_metrics_once(con, seed, tmp_path, monkeypatch):
+    seed_gaps(con, seed, "AAA")
+    builds = count_metric_builds(monkeypatch)
+
+    def fetch(symbol, start, end):
+        return [yahoo_row(symbol, n) for n in range(3)]
+
+    refresher = Refresher(con, source(tmp_path), today=lambda: TODAY, share_history=fetch)
+    assert refresher.run()
+    assert len(builds) == 1
+    assert con.execute("SELECT count(*) FROM metrics_latest").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("error", [HistoryRateLimitError("rate limit"), OSError("offline")])
+def test_metrics_exist_when_gap_fill_fails(con, seed, tmp_path, monkeypatch, error):
+    seed_gaps(con, seed, "AAA")
+    builds = count_metric_builds(monkeypatch)
+
+    def fetch(symbol, start, end):
+        raise error
+
+    refresher = Refresher(con, source(tmp_path), today=lambda: TODAY, share_history=fetch)
+    assert refresher.run()
+    assert len(builds) == 1
+    assert con.execute("SELECT count(*) FROM metrics_latest").fetchone() == (1,)
 
 
 def test_refused_stretch_is_logged_and_retried_while_other_stretch_is_filled(

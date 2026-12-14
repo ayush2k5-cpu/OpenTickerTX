@@ -98,6 +98,7 @@ class Refresher:
         self._today = today
         self._lock = threading.Lock()
         self._aborted = False
+        self._analytics_stale = False
         self._progress = self._new_progress(None)
         self._phases: dict[str, float] = {}
 
@@ -208,6 +209,7 @@ class Refresher:
         self._progress = self._new_progress(kind)
         self._phases = {}
         self._aborted = False
+        self._analytics_stale = False
         run_id = cur.execute(
             "INSERT INTO refresh_runs (started, kind, status, rows) VALUES (?, ?, 'running', 0)"
             " RETURNING id",
@@ -230,7 +232,11 @@ class Refresher:
                 finally:
                     sessions.close()
             if not self._aborted or kind == "history":
-                self._write_analytics(cur)
+                if self._share_history is not None and not self._aborted:
+                    # Gap fill runs next and rebuilds these; it still does if it fails.
+                    self._analytics_stale = True
+                else:
+                    self._write_analytics(cur)
             status = "failed" if errors else "success"
             error = None
             if errors:
@@ -248,8 +254,11 @@ class Refresher:
             if not self._aborted:
                 with self._phase("fund check"):
                     self._check_funds(cur)
-                with self._phase("price gap fill"):
-                    self._fill_gaps(cur)
+                try:
+                    with self._phase("price gap fill"):
+                        self._fill_gaps(cur)
+                finally:
+                    self._build_deferred_analytics(cur)
         self._print_timing()
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
@@ -802,7 +811,16 @@ class Refresher:
             cur.execute("ROLLBACK")
             raise
 
+    def _build_deferred_analytics(self, cur) -> None:
+        if not self._analytics_stale:
+            return
+        try:
+            self._write_analytics(cur)
+        except Exception as e:
+            logger.warning("Writing analytics after the price job failed: %s", e)
+
     def _write_analytics(self, cur) -> None:
+        self._analytics_stale = False
         with self._phase("metrics"):
             self._write_metrics(cur)
         with self._phase("mood"):
