@@ -92,6 +92,7 @@ export default function BacktestPanel({
         <State kind="error">Could not run the backtest. Check that the app is running, then try again.</State>
       )}
       {refusal && <State kind="error">{refusalText(refusal, fields)}</State>}
+      {reply && "busy" in reply && <State kind="error">{reply.busy}</State>}
       {result && <Result result={result} />}
       {offerHistory && <HistoryDownload />}
     </section>

@@ -1,12 +1,15 @@
 """HTTP examples for the monthly-swap rules in BacktestMaths.md."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from threading import Event
 
 import pytest
 
 from opentickertx.fake_source import FakeMarketSource
 from opentickertx.refresh import Refresher
+from opentickertx.routes import backtest as backtest_route
 from opentickertx.routes.deps import get_con
 
 SCREEN = {"conditions": [{"field": "last_close", "op": "gt", "value": 100}]}
@@ -68,6 +71,43 @@ def backtest(client, body=SCREEN):
     response = client.post("/api/backtest", json=body)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_concurrent_backtest_is_refused(client, example, monkeypatch):
+    started = Event()
+    finish = Event()
+    run_backtest = backtest_route.run_backtest
+
+    def paused_run(con, definition):
+        started.set()
+        assert finish.wait(10)
+        return run_backtest(con, definition)
+
+    monkeypatch.setattr(backtest_route, "run_backtest", paused_run)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        first = executor.submit(backtest, client)
+        try:
+            assert started.wait(10)
+            second = client.post("/api/backtest", json=SCREEN)
+            assert second.status_code == 409
+            assert second.json()["detail"] == (
+                "A backtest is already running. Try again when it finishes."
+            )
+        finally:
+            finish.set()
+        assert first.result(timeout=10)["periods"]
+
+
+def test_failed_backtest_releases_lock(client, example, monkeypatch):
+    def fail(con, definition):
+        raise RuntimeError("Backtest failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backtest_route, "run_backtest", fail)
+        with pytest.raises(RuntimeError, match="Backtest failed"):
+            client.post("/api/backtest", json=SCREEN)
+
+    assert backtest(client)["periods"]
 
 
 def test_worked_example(client, example):
