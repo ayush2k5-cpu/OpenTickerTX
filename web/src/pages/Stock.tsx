@@ -18,6 +18,7 @@ import {
 } from "../scorecard";
 import StockChart, { type Bar } from "./StockChart";
 import StockBeta, { type Beta } from "./StockBeta";
+import StockComparison from "./StockComparison";
 import StockNews from "./StockNews";
 import StockPeers from "./StockPeers";
 import StockStatements from "./StockStatements";
@@ -451,6 +452,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           </div>
         </section>
       )}
+      {stock && <StockComparison symbol={stock.symbol} />}
       {detail && (
         <div className="stock-detail">
           <KeyStats stats={detail.stats} />
