@@ -252,13 +252,15 @@ class Refresher:
             action_check = None
         else:
             if not self._aborted:
-                with self._phase("fund check"):
-                    self._check_funds(cur)
                 try:
+                    with self._phase("fund check"):
+                        self._check_funds(cur)
                     with self._phase("price gap fill"):
                         self._fill_gaps(cur)
                 finally:
-                    self._build_deferred_analytics(cur)
+                    failure = self._build_deferred_analytics(cur)
+                if failure:
+                    status, error = "failed", error or failure
         self._print_timing()
         if error is not None:
             error = "".join(c for c in error if c == "\t" or unicodedata.category(c) != "Cc")[:500]
@@ -811,22 +813,25 @@ class Refresher:
             cur.execute("ROLLBACK")
             raise
 
-    def _build_deferred_analytics(self, cur) -> None:
+    def _build_deferred_analytics(self, cur) -> str | None:
+        """Build what the price job left for gap fill to build; return why it failed, if it did."""
         if not self._analytics_stale:
-            return
+            return None
         try:
             self._write_analytics(cur)
         except Exception as e:
             logger.warning("Writing analytics after the price job failed: %s", e)
+            return f"{type(e).__name__}: {e}"
+        return None
 
     def _write_analytics(self, cur) -> None:
-        self._analytics_stale = False
         with self._phase("metrics"):
             self._write_metrics(cur)
         with self._phase("mood"):
             write_mood(cur)
         with self._phase("scores"):
             write_scores(cur)
+        self._analytics_stale = False
 
     def _sync_instruments(self, cur) -> None:
         try:

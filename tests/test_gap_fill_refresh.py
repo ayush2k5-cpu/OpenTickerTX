@@ -139,6 +139,18 @@ def test_metrics_exist_when_gap_fill_fails(con, seed, tmp_path, monkeypatch, err
     assert con.execute("SELECT count(*) FROM metrics_latest").fetchone() == (1,)
 
 
+def test_a_failed_metrics_build_still_fails_the_run(con, seed, tmp_path, monkeypatch):
+    seed_gaps(con, seed, "AAA")
+
+    def broken(self, cur):
+        raise RuntimeError("no metrics")
+
+    monkeypatch.setattr(Refresher, "_write_metrics", broken)
+    refresher = Refresher(con, source(tmp_path), today=lambda: TODAY, share_history=lambda *_: [])
+    assert refresher.run() is False
+    assert "no metrics" in refresher.status()["last_error"]
+
+
 def test_refused_stretch_is_logged_and_retried_while_other_stretch_is_filled(
     con, seed, tmp_path, caplog
 ):
