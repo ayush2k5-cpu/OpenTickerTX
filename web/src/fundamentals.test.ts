@@ -50,6 +50,20 @@ describe("fundamentalsGroups", () => {
     expect(value(base, "roce")).toBe(NOT_AVAILABLE);
     expect(value(base, "net_profit_growth_1y")).toBe("0%");
   });
+
+  it("formats sector averages with the metric's unit and stock count", () => {
+    const [valuation] = fundamentalsGroups({
+      ...base,
+      sector_averages: {
+        pe: { average: 15, count: 4 },
+        dividend_yield: { average: 0, count: 3 },
+      },
+    });
+    const average = (key: string) => valuation.rows.find((row) => row.key === key)?.sectorAverage;
+    expect(average("pe")).toBe("Sector avg. 15× (4 stocks)");
+    expect(average("pb")).toBeUndefined();
+    expect(average("dividend_yield")).toBe("Sector avg. 0% (3 stocks)");
+  });
 });
 
 describe("freshness and currency", () => {
