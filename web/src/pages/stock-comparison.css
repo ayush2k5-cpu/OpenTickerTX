@@ -1,0 +1,59 @@
+.stock-comparison {
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 2px solid var(--c-text);
+}
+
+.stock-comparison-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.stock-comparison-picker label {
+  display: grid;
+  flex: 0 1 16rem;
+  min-width: 0;
+  gap: var(--space-1);
+  font-size: var(--type-sm);
+}
+
+.stock-comparison-picker :is(input, select) { width: 100%; min-width: 0; }
+.stock-comparison-picker > p { flex-basis: 100%; }
+
+.stock-comparison-matches {
+  flex-basis: 100%;
+  display: grid;
+  gap: var(--space-1);
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--space-1);
+  margin: 0;
+  list-style: none;
+}
+
+.stock-comparison-matches button {
+  width: 100%;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stock-comparison-figure { margin: 0; }
+.stock-comparison-figure figcaption { font-size: var(--type-sm); }
+.stock-comparison-chart { height: clamp(16rem, 50vh, 27rem); }
+
+.stock-comparison-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stock-comparison-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.stock-comparison-swatch { width: 1.5rem; border-top: 3px solid; }
