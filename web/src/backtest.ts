@@ -34,7 +34,7 @@ export type BacktestResult = {
 
 export type Refusal = { code: string; message: string; fields: string[] };
 
-export type BacktestReply = { result: BacktestResult } | { refusal: Refusal };
+export type BacktestReply = { result: BacktestResult } | { refusal: Refusal } | { busy: string };
 
 export async function runBacktest(definition: ScreenDefinition, signal: AbortSignal): Promise<BacktestReply> {
   const response = await fetch("/api/backtest", {
@@ -44,6 +44,10 @@ export async function runBacktest(definition: ScreenDefinition, signal: AbortSig
     signal,
   });
   if (response.ok) return { result: await response.json() };
+  if (response.status === 409) {
+    const detail = (await response.json())?.detail;
+    if (typeof detail === "string") return { busy: detail };
+  }
   const detail = response.status === 422 ? (await response.json())?.detail : null;
   if (detail && typeof detail.code === "string") return { refusal: detail };
   throw new Error("Backtest request failed");
