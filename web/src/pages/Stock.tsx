@@ -16,15 +16,15 @@ import {
   type RedFlags,
   type Scorecard,
 } from "../scorecard";
+import { CHART_RANGES, rangeDisabledReason, sliceBars, type ChartRange } from "../chartRange";
 import StockChart, { type Bar } from "./StockChart";
 import StockBeta, { type Beta } from "./StockBeta";
 import StockComparison from "./StockComparison";
 import StockNews from "./StockNews";
 import StockPeers from "./StockPeers";
+import StockSip from "./StockSip";
 import StockStatements from "./StockStatements";
 
-const RANGES = ["1W", "1M", "6M", "1Y", "5Y"] as const;
-type Range = (typeof RANGES)[number];
 const ACTION_LABELS = { split: "Split", bonus: "Bonus", dividend: "Dividend", other: "Other" };
 type CorporateAction = { ex_date: string; kind: keyof typeof ACTION_LABELS; purpose: string };
 type StockBars = {
@@ -345,7 +345,7 @@ function StockDetails({ symbol }: { symbol: string }) {
     return () => controller.abort();
   }, [symbol]);
 
-  const [range, setRange] = useState<Range>("1Y");
+  const [range, setRange] = useState<ChartRange>("1Y");
   const [candles, setCandles] = useState(false);
   const [stock, setStock] = useState<StockBars | null>(null);
   const [pending, setPending] = useState(true);
@@ -356,7 +356,7 @@ function StockDetails({ symbol }: { symbol: string }) {
 
     async function loadBars() {
       try {
-        const response = await fetch(`/api/stocks/${encodeURIComponent(symbol)}/bars?range=${range}`, {
+        const response = await fetch(`/api/stocks/${encodeURIComponent(symbol)}/bars?range=5Y`, {
           signal: controller.signal,
         });
         if (response.status === 404) {
@@ -375,18 +375,14 @@ function StockDetails({ symbol }: { symbol: string }) {
 
     void loadBars();
     return () => controller.abort();
-  }, [range, symbol]);
+  }, [symbol]);
 
   const quote = detail?.quote;
   const change = quote?.change;
   const percent = quote?.change_pct;
 
-  function selectRange(option: Range) {
-    if (range === option) return;
-    setPending(true);
-    setError(null);
-    setRange(option);
-  }
+  const months = CHART_RANGES.find((option) => option.label === range)?.months ?? null;
+  const shownBars = stock ? sliceBars(stock.bars, months) : [];
 
   return (
     <section className="stock-page">
@@ -420,17 +416,22 @@ function StockDetails({ symbol }: { symbol: string }) {
         <section className="stock-chart-section" aria-label="Price chart">
           <div className="stock-chart-controls">
             <div role="group" aria-label="Chart range">
-              {RANGES.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className="btn btn-sm"
-                  aria-pressed={range === option}
-                  onClick={() => selectRange(option)}
-                >
-                  {option}
-                </button>
-              ))}
+              {CHART_RANGES.map((option) => {
+                const reason = stock ? rangeDisabledReason(stock.bars, option.months) : null;
+                return (
+                  <button
+                    key={option.label}
+                    type="button"
+                    className="btn btn-sm"
+                    aria-pressed={range === option.label}
+                    disabled={reason != null}
+                    title={reason ?? undefined}
+                    onClick={() => setRange(option.label)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
             <div role="group" aria-label="Chart type">
               <button type="button" className="btn btn-sm" aria-pressed={!candles} onClick={() => setCandles(false)}>
@@ -444,7 +445,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           <div className="stock-chart-body" aria-busy={pending}>
             {pending && <State kind="loading">Loading prices…</State>}
             {!pending && !error && stock && (stock.bars.length ? (
-              <StockChart bars={stock.bars} candles={candles} />
+              <StockChart bars={shownBars} candles={candles} />
             ) : (
               <State kind="empty">No prices stored yet.</State>
             ))}
@@ -453,6 +454,7 @@ function StockDetails({ symbol }: { symbol: string }) {
         </section>
       )}
       {stock && <StockComparison symbol={stock.symbol} />}
+      {stock && stock.bars.length > 0 && <StockSip key={stock.symbol} bars={stock.bars} />}
       {detail && (
         <div className="stock-detail">
           <KeyStats stats={detail.stats} />
