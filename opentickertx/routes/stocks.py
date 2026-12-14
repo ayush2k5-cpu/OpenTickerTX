@@ -1,5 +1,19 @@
+"""Stock data routes.
+
+Beta notes
+1. Window: 12 calendar months ending on the latest stored stock bar.
+2. Inputs: adjusted closes as used by the chart. Match daily returns by both
+   dates so a gap in one series does not pair a multi-day move with a daily move.
+3. Beta: slope of stock returns on Nifty 50 returns, with an intercept.
+   Fewer than 120 paired returns or a flat benchmark gives null.
+4. Labels: below 0.8 Low, 0.8 through 1.2 Medium, above 1.2 High.
+   These describe past movement versus the index.
+"""
+
 import json
-from statistics import mean
+from itertools import pairwise
+from math import isfinite
+from statistics import linear_regression, mean
 from typing import Literal
 
 import duckdb
@@ -7,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 
 from opentickertx.forecasts import trend_forecast
 from opentickertx.fundamentals import coverage
+from opentickertx.mood import NIFTY
 from opentickertx.portfolio_insights import YAHOO_TO_NIFTY
 from opentickertx.quotes import display_price
 from opentickertx.routes.deps import Con, Quotes
@@ -18,6 +33,53 @@ router = APIRouter(prefix="/api")
 
 Range = Literal["1W", "1M", "6M", "1Y", "5Y"]
 LOOKBACK = {"1W": "1 week", "1M": "1 month", "6M": "6 months", "1Y": "1 year", "5Y": None}
+BETA_LOW = 0.8
+BETA_HIGH = 1.2
+BETA_MIN_DAYS = 120
+
+
+def _bar_window(cursor, symbol: str, range: Range):
+    return cursor.execute(
+        "SELECT CAST(max(date) - CAST(? AS INTERVAL) AS DATE), max(date)"
+        " FROM daily_bars WHERE symbol = ?",
+        [LOOKBACK[range], symbol],
+    ).fetchone()
+
+
+def _daily_returns(bars):
+    returns = {}
+    for previous, current in pairwise(bars):
+        before, after = previous["close"], current["close"]
+        if all(price is not None and price > 0 and isfinite(price) for price in (before, after)):
+            returns[previous["date"], current["date"]] = after / before - 1
+    return returns
+
+
+def _stock_beta(cursor, symbol: str) -> dict | None:
+    start, end = _bar_window(cursor, symbol, "1Y")
+    if end is None:
+        return None
+
+    stock = _daily_returns(read_bars(cursor, symbol, start, end))
+    if len(stock) < BETA_MIN_DAYS:
+        return None
+
+    nifty = _daily_returns(read_bars(cursor, NIFTY, start, end))
+    shared = [period for period in nifty if period in stock]
+    if len(shared) < BETA_MIN_DAYS:
+        return None
+
+    try:
+        beta = linear_regression(
+            [nifty[period] for period in shared], [stock[period] for period in shared]
+        ).slope
+    except (ValueError, OverflowError):
+        return None
+    if not isfinite(beta):
+        return None
+
+    label = "Low" if beta < BETA_LOW else "High" if beta > BETA_HIGH else "Medium"
+    return {"value": beta, "label": label}
 
 
 @router.get("/search")
@@ -194,6 +256,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         if fundamentals is not None:
             fundamentals["sector_averages"] = _sector_averages(cursor, sector) if sector else {}
         scorecard, red_flags = _scorecard(cursor, symbol)
+        beta = _stock_beta(cursor, symbol)
         annual = cursor.execute(
             """
             SELECT period_end, financial_currency, revenue, eps
@@ -211,6 +274,7 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         "symbol": symbol,
         "name": name,
         "sector": sector,
+        "beta": beta,
         "as_of": as_of.isoformat() if as_of else None,
         "quote": display_price(
             con, symbol, quote, metrics.get("last_close"), metrics.get("day_change_pct")
@@ -287,11 +351,7 @@ def stock_bars(con: Con, symbol: str, range: Range = "1Y") -> dict:
             raise HTTPException(status_code=404, detail="Symbol not found")
 
         symbol, name = instrument
-        start, end = cursor.execute(
-            "SELECT CAST(max(date) - CAST(? AS INTERVAL) AS DATE), max(date)"
-            " FROM daily_bars WHERE symbol = ?",
-            [LOOKBACK[range], symbol],
-        ).fetchone()
+        start, end = _bar_window(cursor, symbol, range)
         bars = read_bars(cursor, symbol, start, end) if end else []
         actions = _corporate_actions(cursor, symbol, limit=10)
 

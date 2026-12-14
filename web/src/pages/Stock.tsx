@@ -17,6 +17,7 @@ import {
   type Scorecard,
 } from "../scorecard";
 import StockChart, { type Bar } from "./StockChart";
+import StockBeta, { type Beta } from "./StockBeta";
 import StockNews from "./StockNews";
 import StockPeers from "./StockPeers";
 import StockStatements from "./StockStatements";
@@ -52,6 +53,7 @@ type ForecastReason = keyof typeof FORECAST_REASONS;
 
 type Detail = {
   symbol: string;
+  beta: Beta | null;
   quote: DisplayPrice;
   stats: Record<string, number | null>;
   returns: Record<string, number | null>;
@@ -408,6 +410,7 @@ function StockDetails({ symbol }: { symbol: string }) {
               </p>
             </div>
           )}
+          <StockBeta beta={detail?.beta} />
           {stock && <WatchlistToggle symbol={stock.symbol} />}
         </Tile>
         {detail && <Returns returns={detail.returns} />}
