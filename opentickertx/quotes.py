@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from threading import Lock
 from time import monotonic
 from typing import Literal
@@ -23,6 +23,7 @@ _warned_calendar_years: set[int] = set()
 _calendar_warning_lock = Lock()
 
 # NSE capital market circulars CMTR71775 and CMTR72260.
+# Add the 2027 holiday list when NSE publishes it.
 TRADING_HOLIDAYS = {
     2026: {
         (1, 15),
@@ -45,19 +46,19 @@ TRADING_HOLIDAYS = {
 }
 
 
-def _market_open(now: datetime) -> bool:
-    local = now.astimezone(IST)
-    holidays = TRADING_HOLIDAYS.get(local.year)
+def is_trading_day(day: date) -> bool:
+    holidays = TRADING_HOLIDAYS.get(day.year)
     if holidays is None:
         with _calendar_warning_lock:
-            if local.year not in _warned_calendar_years:
-                _warned_calendar_years.add(local.year)
-                logger.warning("Using weekday hours because %s has no holiday calendar", local.year)
-    return (
-        local.weekday() < 5
-        and (holidays is None or (local.month, local.day) not in holidays)
-        and MARKET_OPEN <= local.time() < MARKET_CLOSE
-    )
+            if day.year not in _warned_calendar_years:
+                _warned_calendar_years.add(day.year)
+                logger.warning("Using weekday hours because %s has no holiday calendar", day.year)
+    return day.weekday() < 5 and (holidays is None or (day.month, day.day) not in holidays)
+
+
+def _market_open(now: datetime) -> bool:
+    local = now.astimezone(IST)
+    return is_trading_day(local.date()) and MARKET_OPEN <= local.time() < MARKET_CLOSE
 
 
 def utc_now() -> datetime:

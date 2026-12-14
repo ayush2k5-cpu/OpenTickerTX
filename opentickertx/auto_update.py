@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 
 import duckdb
 
-from opentickertx.quotes import TRADING_HOLIDAYS
+from opentickertx.quotes import is_trading_day
 from opentickertx.refresh import Refresher
 from opentickertx.source import IST
 
@@ -23,7 +23,7 @@ def last_closed_trading_day(now: datetime) -> date:
     day = local.date()
     if local.time() < CLOSE_PUBLISHED:
         day -= timedelta(days=1)
-    while day.weekday() >= 5 or (day.month, day.day) in TRADING_HOLIDAYS.get(day.year, ()):
+    while not is_trading_day(day):
         day -= timedelta(days=1)
     return day
 
