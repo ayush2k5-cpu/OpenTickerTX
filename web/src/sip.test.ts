@@ -19,11 +19,15 @@ describe("computeSip", () => {
     expect(result?.gainPct).toBeCloseTo(133.33, 2);
   });
 
-  it("starts from the next trading day when the start is mid-month", () => {
-    // Jan 3 close 50 -> 20 units, then Feb 5 units, Mar 2.5 units = 27.5
+  it("waits for the next month when the start is after the first trading day", () => {
+    // Feb 5 units + Mar 2.5 units = 7.5
     const result = computeSip(bars, 1000, "2024-01-03");
-    expect(result?.value).toBe(11000);
-    expect(result?.months).toBe(3);
+    expect(result).toMatchObject({ start: "2024-02-01", months: 2, invested: 2000, value: 3000 });
+  });
+
+  it("skips a first stored month that begins part way through", () => {
+    const late = [{ date: "2024-01-20", close: 100 }, { date: "2024-02-01", close: 100 }];
+    expect(computeSip(late, 1000, "2019-01-01")).toMatchObject({ start: "2024-02-01", months: 1 });
   });
 
   it("never starts before stored history", () => {

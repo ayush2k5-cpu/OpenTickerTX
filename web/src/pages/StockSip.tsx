@@ -16,12 +16,12 @@ export default function StockSip({ bars }: { bars: Bar[] }) {
       <div className="stock-sip-inputs">
         <label>
           Monthly amount (₹)
-          <input type="number" min="1" step="500" inputMode="numeric" value={amount}
+          <input className="search" type="number" min="1" step="500" inputMode="numeric" value={amount}
             onChange={(event) => setAmount(event.target.value)} />
         </label>
         <label>
           Start date
-          <input type="date" value={start} min={bars[0]?.date} max={bars[bars.length - 1]?.date}
+          <input className="search" type="date" value={start} min={bars[0]?.date} max={bars[bars.length - 1]?.date}
             onChange={(event) => setStart(event.target.value)} />
         </label>
       </div>
@@ -37,7 +37,7 @@ export default function StockSip({ bars }: { bars: Bar[] }) {
           </dl>
           <p className="muted">
             {result.months} monthly buys from <time dateTime={result.start}>{longDate.format(new Date(result.start))}</time>
-            {result.startedLater && ", the earliest stored price"}.
+            .{result.startedLater && " Stored prices start after the date you chose."}
           </p>
         </>
       ) : (

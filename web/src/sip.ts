@@ -23,27 +23,33 @@ export function defaultSipStart(bars: SipBar[]): string {
 
 /**
  * Buy `monthly` rupees (fractional units) at the close of the first trading day
- * of each month, from `start` on. No costs, no dividends. Value is at the latest close.
+ * of each month, when that day is on or after `start`. A first stored month that begins
+ * after the 7th is partial, so it is skipped. No costs, no dividends. Value is at the latest close.
  */
 export function computeSip(bars: SipBar[], monthly: number, start: string): SipResult | null {
   if (!bars.length || !(monthly > 0)) return null;
   const from = start < bars[0].date ? bars[0].date : start;
-  const bought = new Set<string>();
+  const seen = new Set<string>(Number(bars[0].date.slice(8)) > 7 ? [bars[0].date.slice(0, 7)] : []);
+  let first = "";
+  let months = 0;
   let units = 0;
   for (const { date, close } of bars) {
     const month = date.slice(0, 7);
-    if (date < from || bought.has(month) || close == null || close <= 0) continue;
-    bought.add(month);
+    if (seen.has(month) || close == null || close <= 0) continue;
+    seen.add(month);
+    if (date < from) continue;
+    first ||= date;
+    months += 1;
     units += monthly / close;
   }
   const last = [...bars].reverse().find((bar) => bar.close != null && bar.close > 0);
-  if (!bought.size || !last?.close) return null;
-  const invested = monthly * bought.size;
+  if (!months || !last?.close) return null;
+  const invested = monthly * months;
   const value = units * last.close;
   return {
-    start: from,
-    startedLater: from !== start,
-    months: bought.size,
+    start: first,
+    startedLater: start < bars[0].date,
+    months,
     invested,
     value,
     gain: value - invested,
