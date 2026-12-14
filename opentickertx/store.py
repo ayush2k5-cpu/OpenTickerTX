@@ -406,6 +406,47 @@ def replace_corporate_actions(
     )
 
 
+def replace_corporate_actions_bulk(
+    con: duckdb.DuckDBPyConnection,
+    snapshots: list[tuple[str, date, list[CorporateAction]]],
+    end: date,
+) -> None:
+    """Replace each symbol's window from its start to end and rebuild their factors at once."""
+    if not snapshots:
+        return
+    symbols = [symbol for symbol, _, _ in snapshots]
+    con.execute(
+        "DELETE FROM corporate_actions USING"
+        " (SELECT unnest(?::VARCHAR[]) AS symbol, unnest(?::DATE[]) AS start) AS w"
+        " WHERE corporate_actions.symbol = w.symbol"
+        " AND corporate_actions.ex_date BETWEEN w.start AND ?",
+        [symbols, [start for _, start, _ in snapshots], end],
+    )
+    actions = [a for _, _, group in snapshots for a in group]
+    if actions:
+        columns = ("symbol", "ex_date", "kind", "ratio", "amount", "purpose", "adjustment_factor")
+        kinds = ("VARCHAR", "DATE", "VARCHAR", "DOUBLE", "DOUBLE", "VARCHAR", "DOUBLE")
+        values = ", ".join(f"unnest(?::{kind}[])" for kind in kinds)
+        con.execute(
+            f"INSERT OR REPLACE INTO corporate_actions SELECT {values}",
+            [[getattr(a, name) for a in actions] for name in columns],
+        )
+    con.execute(
+        "DELETE FROM adjustment_factors WHERE symbol IN (SELECT unnest(?::VARCHAR[]))", [symbols]
+    )
+    con.execute(
+        """
+        INSERT INTO adjustment_factors
+        SELECT symbol, ex_date, product(adjustment_factor)
+        FROM corporate_actions
+        WHERE symbol IN (SELECT unnest(?::VARCHAR[]))
+          AND kind IN ('split', 'bonus') AND adjustment_factor IS NOT NULL
+        GROUP BY symbol, ex_date
+        """,
+        [symbols],
+    )
+
+
 BAR_COLUMNS = ["date", "open", "high", "low", "close", "prev_close", "volume", "turnover", "trades"]
 PRICE_COLUMNS = ("open", "high", "low", "close", "prev_close")
 
