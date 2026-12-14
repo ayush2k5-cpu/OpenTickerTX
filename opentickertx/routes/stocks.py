@@ -1,10 +1,13 @@
 import json
+from statistics import mean
 from typing import Literal
 
 import duckdb
 from fastapi import APIRouter, HTTPException
 
 from opentickertx.forecasts import trend_forecast
+from opentickertx.fundamentals import coverage
+from opentickertx.portfolio_insights import YAHOO_TO_NIFTY
 from opentickertx.quotes import display_price
 from opentickertx.routes.deps import Con, Quotes
 from opentickertx.scores import CHECKS, PILLARS, peer_groups
@@ -98,6 +101,29 @@ def _fundamentals(cursor, symbol: str) -> dict | None:
     return data
 
 
+def _sector(nifty: str | None, yahoo: str | None) -> str | None:
+    return (nifty or "").strip() or YAHOO_TO_NIFTY.get((yahoo or "").strip().casefold())
+
+
+def _sector_averages(cursor, sector: str) -> dict:
+    rows = cursor.execute(
+        """
+        SELECT i.sector, f.yf_sector, f.pe, f.pb, f.dividend_yield
+        FROM fundamentals_latest f
+        JOIN instruments i USING (symbol)
+        WHERE f.symbol IN (SELECT unnest(?)) AND NOT i.is_index
+        """,
+        [coverage(cursor)],
+    ).fetchall()
+    peers = [values for nifty, yahoo, *values in rows if _sector(nifty, yahoo) == sector]
+    averages = {}
+    for index, key in enumerate(("pe", "pb", "dividend_yield")):
+        values = [peer[index] for peer in peers if peer[index] is not None]
+        if len(values) >= 3:
+            averages[key] = {"average": mean(values), "count": len(values)}
+    return averages
+
+
 def _scorecard(cursor, symbol: str) -> tuple[dict | None, dict | None]:
     """Scorecard and Piotroski red flags from scores_latest; (None, None) without a score row."""
     cursor.execute("SELECT * FROM scores_latest WHERE symbol = ?", [symbol])
@@ -164,6 +190,9 @@ def stock_detail(con: Con, quotes: Quotes, symbol: str) -> dict:
         metrics = dict(zip([c[0] for c in cursor.description], row, strict=True)) if row else {}
         actions = _corporate_actions(cursor, symbol)
         fundamentals = _fundamentals(cursor, symbol)
+        sector = _sector(sector, fundamentals["yf_sector"] if fundamentals else None)
+        if fundamentals is not None:
+            fundamentals["sector_averages"] = _sector_averages(cursor, sector) if sector else {}
         scorecard, red_flags = _scorecard(cursor, symbol)
         annual = cursor.execute(
             """

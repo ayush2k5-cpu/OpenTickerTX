@@ -875,6 +875,9 @@ select {
 
 :is(.stock-fundamentals, .stock-forecast) .stock-stats dd { font-size: var(--type-base); }
 
+.stock-fundamentals .stock-stats dd { text-align: right; }
+.stock-fundamentals dd small { display: block; font-size: var(--type-sm); font-weight: 400; }
+
 .stock-forecast,
 .stock-forecast-series { display: grid; gap: var(--space-4); }
 

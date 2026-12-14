@@ -20,10 +20,11 @@ export type Fundamentals = {
   net_margin: number | null;
   operating_margin: number | null;
   debt_to_equity: number | null;
+  sector_averages?: Partial<Record<"pe" | "pb" | "dividend_yield", { average: number; count: number }>>;
 };
 
-type Key = Exclude<keyof Fundamentals, "fetched_at" | "latest_period" | "financial_currency">;
-export type FundamentalsRow = { key: Key; label: string; value: string };
+type Key = Exclude<keyof Fundamentals, "fetched_at" | "latest_period" | "financial_currency" | "sector_averages">;
+export type FundamentalsRow = { key: Key; label: string; value: string; sectorAverage?: string };
 export type FundamentalsGroup = { label: string; rows: FundamentalsRow[] };
 
 export const formatMultiple = (v: number) => `${plain(v)}×`;
@@ -73,7 +74,15 @@ export function fundamentalsGroups(f: Fundamentals): FundamentalsGroup[] {
     label,
     rows: rows.map(([key, rowLabel, format]) => {
       const value = f[key];
-      return { key, label: rowLabel, value: value == null ? NOT_AVAILABLE : format(value) };
+      const average = key === "pe" || key === "pb" || key === "dividend_yield"
+        ? f.sector_averages?.[key]
+        : undefined;
+      return {
+        key,
+        label: rowLabel,
+        value: value == null ? NOT_AVAILABLE : format(value),
+        sectorAverage: average && `Sector avg. ${format(average.average)} (${average.count} stocks)`,
+      };
     }),
   }));
 }

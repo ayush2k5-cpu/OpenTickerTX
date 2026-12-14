@@ -191,7 +191,10 @@ function FundamentalsBlock({ fundamentals }: { fundamentals: Fundamentals | null
               {group.rows.map((row) => (
                 <div key={row.key}>
                   <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
+                  <dd>
+                    {row.value}
+                    {row.sectorAverage && <small className="muted">{row.sectorAverage}</small>}
+                  </dd>
                 </div>
               ))}
             </dl>
