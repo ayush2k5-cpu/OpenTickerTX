@@ -7,7 +7,7 @@ export default function StockBeta({ beta }: { beta?: Beta | null }) {
 
   return (
     <div>
-      <p><strong>{beta.label}</strong> · {multiple.format(beta.value)} times the Nifty 50 (beta)</p>
+      <p><strong>{beta.label} volatility</strong> · {multiple.format(beta.value)} times the Nifty 50 (beta)</p>
       <p>Based on how the stock moved with the index over the past 12 months.</p>
     </div>
   );
