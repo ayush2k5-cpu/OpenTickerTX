@@ -803,3 +803,35 @@ def test_the_retry_after_a_credential_change_does_not_hold_the_lock(tmp_path, ki
     asker.join(5)
     assert not stalled
     assert answers == ["live"]
+
+
+@pytest.mark.parametrize(("action", "expected"), [("remove_key", "no_key"), ("save_key", "off")])
+def test_a_token_dropped_during_the_logout_does_not_cancel_the_change(
+    tmp_path, kite, clock, action, expected
+):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    args = ("newkey", "newsecret") if action == "save_key" else ()
+    thread = in_thread(lambda: getattr(zerodha, action)(*args))
+    assert gate.reached.wait(5)
+
+    zerodha._drop_token()  # what live() does when Kite refuses the token being logged out
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == expected
+    if action == "save_key":
+        assert json.loads((tmp_path / "zerodha.json").read_text())["api_key"] == "newkey"
+
+
+def test_a_new_key_is_saved_even_if_a_new_token_arrives_during_the_logout(tmp_path, kite, clock):
+    zerodha, gate = gated(tmp_path, kite, clock, "DELETE")
+    thread = in_thread(lambda: zerodha.save_key("newkey", "newsecret"))
+    assert gate.reached.wait(5)
+    kite.exchange = (200, {"status": "success", "data": {"access_token": "newaccesstoken"}})
+
+    zerodha.exchange(CODE)
+
+    gate.release.set()
+    thread.join(5)
+    assert zerodha.state() == "off"
+    assert json.loads((tmp_path / "zerodha.json").read_text())["api_key"] == "newkey"

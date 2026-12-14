@@ -270,23 +270,29 @@ class Zerodha:
             raise KiteError(f"Kite refused the request (HTTP {status})")
         return body.get("data")
 
+    def _newer_login(self, before: dict[str, str]) -> bool:
+        """True if another call saved a token after `before` was copied. Call with the lock."""
+        return self._saved.get("access_token") not in (None, before.get("access_token"))
+
     def save_key(self, api_key: str, api_secret: str) -> None:
-        with self._lock:
-            before = dict(self._saved)
-        self._logout_quietly(before)
-        with self._lock:
-            if self._saved != before:
+        while True:
+            with self._lock:
+                before = dict(self._saved)
+            self._logout_quietly(before)
+            with self._lock:
+                if self._newer_login(before):
+                    continue  # that token belongs to the old key: log it out too
+                self._saved = {"api_key": api_key, "api_secret": api_secret}
+                self._login = self._live = None
+                self._store()
                 return
-            self._saved = {"api_key": api_key, "api_secret": api_secret}
-            self._login = self._live = None
-            self._store()
 
     def remove_key(self) -> None:
         with self._lock:
             before = dict(self._saved)
         self._logout_quietly(before)
         with self._lock:
-            if self._saved != before:
+            if self._newer_login(before):
                 return
             self._saved = {}
             self._login = self._live = None
@@ -365,7 +371,7 @@ class Zerodha:
             before = dict(self._saved)
         self._logout_quietly(before)
         with self._lock:
-            if self._saved == before:
+            if not self._newer_login(before):
                 self._drop_token()
 
     def live(self) -> tuple[str, Live | None]:
